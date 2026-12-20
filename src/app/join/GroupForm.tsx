@@ -12,6 +12,7 @@ import {
   GROUP_WANTS,
   MAX_BOTTLENECKS,
   MAX_CODING_AGENTS,
+  MAX_PRIMARY_PLATFORMS,
 } from "@/lib/group/apply";
 
 const STEPS = ["name", "profession", "project", "stack", "wants", "bottleneck", "commit"] as const;
@@ -25,7 +26,7 @@ type Answers = {
   city: string;
   country: string;
   workingOn: string;
-  primaryPlatform: string | null;
+  primaryPlatforms: string[];
   codingAgents: string[];
   wants: string[];
   wantsNote: string;
@@ -42,7 +43,7 @@ const EMPTY: Answers = {
   city: "",
   country: "",
   workingOn: "",
-  primaryPlatform: null,
+  primaryPlatforms: [],
   codingAgents: [],
   wants: [],
   wantsNote: "",
@@ -96,7 +97,7 @@ export function GroupForm() {
       if (answers.workingOn.trim().length < 20) return "Give it a few sentences.";
     }
     if (step === "stack") {
-      if (!answers.primaryPlatform) return "Pick a primary platform.";
+      if (answers.primaryPlatforms.length === 0) return "Pick at least one primary platform.";
       if (answers.codingAgents.length === 0) return "Pick at least one coding agent.";
     }
     if (step === "wants" && answers.wants.length === 0) return "Pick at least one.";
@@ -126,7 +127,7 @@ export function GroupForm() {
       city: answers.city,
       country: answers.country,
       workingOn: answers.workingOn,
-      primaryPlatform: answers.primaryPlatform,
+      primaryPlatforms: answers.primaryPlatforms,
       codingAgents: answers.codingAgents,
       wants: answers.wants,
       wantsNote: answers.wantsNote,
@@ -204,7 +205,7 @@ export function GroupForm() {
     set(key, on ? answers[key].filter((item) => item !== id) : [...answers[key], id]);
   }
 
-  function toggleCapped(key: "codingAgents" | "bottlenecks", id: string, max: number) {
+  function toggleCapped(key: "primaryPlatforms" | "codingAgents" | "bottlenecks", id: string, max: number) {
     const current = answers[key];
     const on = current.includes(id);
     if (on) {
@@ -218,12 +219,6 @@ export function GroupForm() {
     }
     sound.play("check");
     set(key, [...current, id]);
-  }
-
-  function pickPlatform(id: string) {
-    const next = answers.primaryPlatform === id ? null : id;
-    sound.play(next ? "check" : "uncheck");
-    set("primaryPlatform", next);
   }
 
   return (
@@ -287,12 +282,16 @@ export function GroupForm() {
             <p className="group-line">Primary platform, then the agents you ship with.</p>
             <div className="group-stack">
               <section className="group-stack-section">
-                <p className="group-stack-label">Primary platform</p>
+                <div className="group-stack-head">
+                  <p className="group-stack-label">Primary platform</p>
+                  <p className="group-hint">Pick up to 2</p>
+                </div>
                 <Picks
                   items={GROUP_PLATFORMS}
-                  selected={answers.primaryPlatform ? [answers.primaryPlatform] : []}
+                  selected={answers.primaryPlatforms}
                   chips
-                  onToggle={pickPlatform}
+                  disabled={(id) => !answers.primaryPlatforms.includes(id) && answers.primaryPlatforms.length >= MAX_PRIMARY_PLATFORMS}
+                  onToggle={(id) => toggleCapped("primaryPlatforms", id, MAX_PRIMARY_PLATFORMS)}
                 />
               </section>
               <section className="group-stack-section">

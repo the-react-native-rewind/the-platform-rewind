@@ -10,7 +10,7 @@ const app: GroupApplication = {
   city: "Berlin",
   country: "Germany",
   workingOn: "A small app",
-  primaryPlatform: "react-native",
+  primaryPlatforms: ["react-native", "web"],
   codingAgents: ["claude-code", "cursor"],
   wants: ["feedback", "people", "events"],
   wantsNote: "A reading group",
@@ -28,7 +28,9 @@ describe("group notify", () => {
     expect(letter.text).not.toContain("Links");
     expect(letter.text).not.toContain("LinkedIn");
     expect(letter.text).not.toContain("GitHub");
+    expect(letter.text).toContain("Primary platforms");
     expect(letter.text).toContain("React Native / Expo");
+    expect(letter.text).toContain("Web / SaaS");
     expect(letter.text).toContain("Claude Code");
     expect(letter.text).toContain("Cursor");
     expect(letter.text).not.toContain("Mobile stack");
@@ -45,9 +47,11 @@ describe("group notify", () => {
     expect(notifyRecipients({} as unknown as NodeJS.ProcessEnv)).toEqual(["luke@thereactnativerewind.com", "fran@thereactnativerewind.com"]);
   });
 
-  it("keeps the letter focused on platform and coding agents", () => {
-    const letter = groupLetter({ ...app, primaryPlatform: "web" });
-    expect(letter.text).toContain("Web / SaaS");
+  it("lists games and the unsure platform option in the letter", () => {
+    const letter = groupLetter({ ...app, primaryPlatforms: ["games", "other"], codingAgents: ["other"] });
+    expect(letter.text).toContain("Games / Unity");
+    expect(letter.text).toContain("Other / Not sure yet");
+    expect(letter.text).toContain("Other / None yet");
     expect(letter.text).toContain("Coding agents");
     expect(letter.text).not.toContain("Mobile stack");
     expect(letter.text).not.toContain("EAS Update");

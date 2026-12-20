@@ -14,7 +14,8 @@ export const GROUP_PLATFORMS = [
   { id: "native", label: "Native iOS / Android" },
   { id: "web", label: "Web / SaaS" },
   { id: "backend", label: "Backend / Infra" },
-  { id: "other", label: "Other" },
+  { id: "games", label: "Games / Unity" },
+  { id: "other", label: "Other / Not sure yet" },
 ] as const;
 
 export const GROUP_AGENTS = [
@@ -23,7 +24,7 @@ export const GROUP_AGENTS = [
   { id: "codex", label: "Codex" },
   { id: "copilot", label: "Copilot" },
   { id: "windsurf", label: "Windsurf" },
-  { id: "other", label: "Other" },
+  { id: "other", label: "Other / None yet" },
 ] as const;
 
 export const GROUP_BOTTLENECKS = [
@@ -37,6 +38,7 @@ export const GROUP_BOTTLENECKS = [
   { id: "other", label: "Something else" },
 ] as const;
 
+export const MAX_PRIMARY_PLATFORMS = 2;
 export const MAX_CODING_AGENTS = 2;
 export const MAX_BOTTLENECKS = 3;
 
@@ -55,7 +57,7 @@ export type GroupApplication = {
   city: string;
   country: string;
   workingOn: string;
-  primaryPlatform: GroupPlatformId;
+  primaryPlatforms: GroupPlatformId[];
   codingAgents: string[];
   wants: string[];
   wantsNote: string;
@@ -99,10 +101,6 @@ function picks(value: unknown, allowed: Set<string>, max?: number): string[] | n
   return picked;
 }
 
-function pickOne(value: unknown, allowed: Set<string>): string | null {
-  return typeof value === "string" && allowed.has(value) ? value : null;
-}
-
 function flag(value: unknown): boolean | null {
   if (value === true || value === "yes") return true;
   if (value === false || value === "no") return false;
@@ -125,8 +123,8 @@ export function parseGroupApplication(body: Record<string, unknown>): GroupAppli
   if (!country) return "Say which country you're in.";
   const workingOn = paragraph(body.workingOn);
   if (!workingOn) return "Say what you're working on.";
-  const primaryPlatform = pickOne(body.primaryPlatform, PLATFORM_IDS) as GroupPlatformId | null;
-  if (!primaryPlatform) return "Pick your primary platform.";
+  const primaryPlatforms = picks(body.primaryPlatforms, PLATFORM_IDS, MAX_PRIMARY_PLATFORMS) as GroupPlatformId[] | null;
+  if (!primaryPlatforms) return "Pick one or two primary platforms.";
   const codingAgents = picks(body.codingAgents, AGENT_IDS, MAX_CODING_AGENTS);
   if (!codingAgents) return "Pick one or two coding agents.";
   const wants = picks(body.wants, WANT_IDS);
@@ -148,7 +146,7 @@ export function parseGroupApplication(body: Record<string, unknown>): GroupAppli
     city,
     country,
     workingOn,
-    primaryPlatform,
+    primaryPlatforms,
     codingAgents,
     wants,
     wantsNote,

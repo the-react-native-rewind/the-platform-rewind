@@ -9,7 +9,7 @@ const valid = {
   city: "Berlin",
   country: "Germany",
   workingOn: "A small app",
-  primaryPlatform: "react-native",
+  primaryPlatforms: ["react-native"],
   codingAgents: ["claude-code", "cursor"],
   wants: ["feedback", "people", "events"],
   wantsNote: "",
@@ -26,7 +26,7 @@ describe("parseGroupApplication", () => {
       city: "Berlin",
       country: "Germany",
       workingOn: "A small app",
-      primaryPlatform: "react-native",
+      primaryPlatforms: ["react-native"],
       codingAgents: ["claude-code", "cursor"],
       wants: ["feedback", "people", "events"],
       bottlenecks: ["marketing", "feedback"],
@@ -39,43 +39,50 @@ describe("parseGroupApplication", () => {
     expect(parsed).not.toHaveProperty("bottleneck");
     expect(parsed).not.toHaveProperty("mobileStack");
     expect(parsed).not.toHaveProperty("links");
+    expect(parsed).not.toHaveProperty("primaryPlatform");
   });
 
-  it("accepts a non-mobile platform with one coding agent", () => {
+  it("accepts two primary platforms, games, and not sure yet", () => {
     const parsed = parseGroupApplication({
       ...valid,
-      primaryPlatform: "web",
-      codingAgents: ["codex"],
+      primaryPlatforms: ["games", "other"],
+      codingAgents: ["other"],
       bottlenecks: ["ideation"],
     });
     expect(parsed).toMatchObject({
-      primaryPlatform: "web",
-      codingAgents: ["codex"],
+      primaryPlatforms: ["games", "other"],
+      codingAgents: ["other"],
       bottlenecks: ["ideation"],
     });
     expect(parsed).not.toHaveProperty("mobileStack");
     expect(parsed).not.toHaveProperty("links");
+    expect(parsed).not.toHaveProperty("primaryPlatform");
   });
 
-  it("ignores leftover mobile stack and link fields from older clients", () => {
+  it("ignores leftover mobile stack, link, and single-platform fields from older clients", () => {
     const parsed = parseGroupApplication({
       ...valid,
+      primaryPlatform: "react-native",
       mobileStack: ["eas-update", "revenuecat"],
       links: { linkedin: "linkedin.com/in/ada", x: "", github: "https://github.com/ada", project: "" },
     });
     expect(parsed).toMatchObject({
-      primaryPlatform: "react-native",
+      primaryPlatforms: ["react-native"],
       codingAgents: ["claude-code", "cursor"],
     });
     expect(parsed).not.toHaveProperty("mobileStack");
     expect(parsed).not.toHaveProperty("links");
+    expect(parsed).not.toHaveProperty("primaryPlatform");
   });
 
   it("rejects a missing email, a no on the commitment, and unknown picks", () => {
     expect(parseGroupApplication({ ...valid, email: "nope" })).toBe("Enter a valid email address.");
     expect(parseGroupApplication({ ...valid, city: "" })).toBe("Say which city you're in.");
-    expect(parseGroupApplication({ ...valid, primaryPlatform: "" })).toBe("Pick your primary platform.");
-    expect(parseGroupApplication({ ...valid, primaryPlatform: "mobile" })).toBe("Pick your primary platform.");
+    expect(parseGroupApplication({ ...valid, primaryPlatforms: [] })).toBe("Pick one or two primary platforms.");
+    expect(parseGroupApplication({ ...valid, primaryPlatforms: ["mobile"] })).toBe("Pick one or two primary platforms.");
+    expect(parseGroupApplication({ ...valid, primaryPlatforms: ["react-native", "web", "games"] })).toBe(
+      "Pick one or two primary platforms.",
+    );
     expect(parseGroupApplication({ ...valid, codingAgents: [] })).toBe("Pick one or two coding agents.");
     expect(parseGroupApplication({ ...valid, codingAgents: ["claude-code", "cursor", "codex"] })).toBe("Pick one or two coding agents.");
     expect(parseGroupApplication({ ...valid, codingAgents: ["nope"] })).toBe("Pick one or two coding agents.");
