@@ -1,3 +1,7 @@
+/* Tailwind utilities for /score. Preflight is skipped so the game CSS stays intact. */
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+
 /* The Platform Rewind: one room, one terminal. Flat colour, pixel edges, phosphor only on the screen. */
 
 :root {

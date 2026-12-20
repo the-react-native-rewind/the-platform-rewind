@@ -1,7 +1,7 @@
 import { mkdir, appendFile } from "node:fs/promises";
 import path from "node:path";
 import { parseGroupApplication } from "@/lib/group/apply";
-import { emailGroupSignup } from "@/lib/group/notify";
+import { saveWhatsAppApplication } from "@/lib/group/notion";
 import { redactEmail } from "@/lib/email";
 import { clientKey, createRateLimiter } from "@/lib/subscribe/rateLimit";
 import { isCrossSite, readCappedBody } from "@/lib/http/request";
@@ -44,7 +44,7 @@ export async function POST(request: Request) {
 
   await mkdir(path.dirname(FILE), { recursive: true });
   await appendFile(FILE, `${JSON.stringify({ at: new Date().toISOString(), ...parsed })}\n`, "utf8");
-  const mailed = await emailGroupSignup(parsed);
-  console.info(`[platform-rewind] group form saved for ${redactEmail(parsed.email)} mail ${mailed}`);
+  const notion = await saveWhatsAppApplication(parsed);
+  console.info(`[platform-rewind] group form saved for ${redactEmail(parsed.email)} notion ${notion}`);
   return Response.json({ ok: true, email: parsed.email });
 }

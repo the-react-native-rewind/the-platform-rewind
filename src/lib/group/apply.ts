@@ -38,8 +38,6 @@ export const GROUP_BOTTLENECKS = [
   { id: "other", label: "Something else" },
 ] as const;
 
-export const MAX_PRIMARY_PLATFORMS = 2;
-export const MAX_CODING_AGENTS = 2;
 export const MAX_BOTTLENECKS = 3;
 
 const WANT_IDS = new Set<string>(GROUP_WANTS.map((item) => item.id));
@@ -110,34 +108,34 @@ function flag(value: unknown): boolean | null {
 /** Parses a finished group application. Showing up is a real yes, not a courtesy checkbox. */
 export function parseGroupApplication(body: Record<string, unknown>): GroupApplication | string {
   const name = text(body.name, 80);
-  if (!name) return "Enter your name.";
+  if (!name) return "Please enter your name.";
   const email = normalizeEmail(body.email);
-  if (!email) return "Enter a valid email address.";
+  if (!email) return "Please enter a valid email address.";
   const workplace = text(body.workplace, 120);
-  if (!workplace) return "Say where you work.";
+  if (!workplace) return "Please enter where you work.";
   const role = text(body.role, 120);
-  if (!role) return "Say what you do.";
+  if (!role) return "Please enter your title.";
   const city = text(body.city, PLACE);
-  if (!city) return "Say which city you're in.";
+  if (!city) return "Please enter your city.";
   const country = text(body.country, PLACE);
-  if (!country) return "Say which country you're in.";
+  if (!country) return "Please enter your country.";
   const workingOn = paragraph(body.workingOn);
-  if (!workingOn) return "Say what you're working on.";
-  const primaryPlatforms = picks(body.primaryPlatforms, PLATFORM_IDS, MAX_PRIMARY_PLATFORMS) as GroupPlatformId[] | null;
-  if (!primaryPlatforms) return "Pick one or two primary platforms.";
-  const codingAgents = picks(body.codingAgents, AGENT_IDS, MAX_CODING_AGENTS);
-  if (!codingAgents) return "Pick one or two coding agents.";
+  if (!workingOn) return "Please write a few sentences about what you're working on.";
+  const primaryPlatforms = picks(body.primaryPlatforms, PLATFORM_IDS) as GroupPlatformId[] | null;
+  if (!primaryPlatforms) return "Please pick at least one primary platform.";
+  const codingAgents = picks(body.codingAgents, AGENT_IDS);
+  if (!codingAgents) return "Please pick at least one coding agent.";
   const wants = picks(body.wants, WANT_IDS);
-  if (!wants) return "Pick at least one thing you want from the group.";
+  if (!wants) return "Please pick at least one thing you want from the group.";
   const wantsNote = optionalParagraph(body.wantsNote);
-  if (wantsNote === null) return "Keep the extra note shorter.";
+  if (wantsNote === null) return "Please keep the extra note shorter.";
   const bottlenecks = picks(body.bottlenecks, BOTTLENECK_IDS, MAX_BOTTLENECKS);
-  if (!bottlenecks) return "Pick up to three bottlenecks.";
+  if (!bottlenecks) return "Please pick up to three bottlenecks.";
   const bottleneckNote = optionalParagraph(body.bottleneckNote, NOTE);
-  if (bottleneckNote === null) return "Keep the bottleneck note shorter.";
+  if (bottleneckNote === null) return "Please keep the bottleneck note shorter.";
   const feedback = flag(body.feedback);
-  if (feedback === null) return "Say whether you'll show up.";
-  if (!feedback) return "We need a yes on this before we can review the application.";
+  if (feedback === null) return "Please pick yes or no.";
+  if (!feedback) return "Please choose yes if you can make that commitment.";
   return {
     name,
     email,

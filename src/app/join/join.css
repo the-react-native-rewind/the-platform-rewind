@@ -1,0 +1,31 @@
+.join-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.join-stack {
+  display: grid;
+  gap: 18px;
+}
+
+.join-stack-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.join-yesno,
+.lead-yesno {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+@media (max-width: 420px) {
+  .join-pair {
+    grid-template-columns: 1fr;
+  }
+}

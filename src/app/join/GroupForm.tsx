@@ -1,21 +1,20 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { SoundToggle } from "@/game/SoundToggle";
 import { sound } from "@/game/sound";
-import { buildScreenFade, buildVoid, spawnDrifter, type Drifter } from "@/game/sim";
 import {
   GROUP_AGENTS,
   GROUP_BOTTLENECKS,
   GROUP_PLATFORMS,
   GROUP_WANTS,
   MAX_BOTTLENECKS,
-  MAX_CODING_AGENTS,
-  MAX_PRIMARY_PLATFORMS,
 } from "@/lib/group/apply";
+import { citySuggestions, countrySuggestions, resolveCountry } from "@/lib/group/places";
+import { Typeahead } from "./Typeahead";
 
-const STEPS = ["name", "profession", "project", "stack", "wants", "bottleneck", "commit"] as const;
+const STEPS = ["name", "profession", "based", "project", "stack", "wants", "bottleneck", "commit"] as const;
 type Step = (typeof STEPS)[number] | "done";
 
 type Answers = {
@@ -34,6 +33,8 @@ type Answers = {
   bottleneckNote: string;
   feedback: boolean | null;
 };
+
+type FieldErrors = Partial<Record<keyof Answers, string>>;
 
 const EMPTY: Answers = {
   name: "",
@@ -55,67 +56,72 @@ const EMPTY: Answers = {
 const PRIVACY =
   "We use your email and details only to review this application and send the invite if it's a fit. WhatsApp groups show members' phone numbers.";
 
-/** The shout from 300, through "Spartans, what is your profession?" Played inside the box. */
-const CLIP = "/video/profession.mp4?v=2";
-
 export function GroupForm() {
   const [step, setStep] = useState<Step>("name");
   const [answers, setAnswers] = useState<Answers>(EMPTY);
-  const [error, setError] = useState<string | null>(null);
+  const [errors, setErrors] = useState<FieldErrors>({});
+  const [formError, setFormError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [hp, setHp] = useState("");
-  const [glitch, setGlitch] = useState(false);
-  const [clip, setClip] = useState(false);
+  const [cities, setCities] = useState<Record<string, string[]>>({});
 
   const index = step === "done" ? STEPS.length : STEPS.indexOf(step);
+  const progress = step === "done" ? 100 : ((index + 1) / STEPS.length) * 100;
+  const countryName = resolveCountry(answers.country) ?? answers.country.trim();
+  const countryOptions = useMemo(() => countrySuggestions(answers.country), [answers.country]);
+  const cityOptions = useMemo(
+    () => citySuggestions(countryName, answers.city, cities),
+    [answers.city, cities, countryName],
+  );
 
-  function finishClip() {
-    setClip(false);
-    setStep("profession");
-    setGlitch(true);
-    sound.play("glitch");
-    window.setTimeout(() => setGlitch(false), 320);
-  }
+  useEffect(() => {
+    if (step !== "based" || Object.keys(cities).length > 0) return;
+    void import("@/lib/group/cities.json").then((mod) => {
+      setCities(mod.default as Record<string, string[]>);
+    });
+  }, [cities, step]);
 
   function set<K extends keyof Answers>(key: K, value: Answers[K]) {
     setAnswers((current) => ({ ...current, [key]: value }));
-    setError(null);
+    setErrors((current) => {
+      if (!current[key]) return current;
+      const next = { ...current };
+      delete next[key];
+      return next;
+    });
+    setFormError(null);
   }
 
-  function problem(): string | null {
+  function problems(): FieldErrors {
+    const next: FieldErrors = {};
     if (step === "name") {
-      if (!answers.name.trim()) return "Enter your name.";
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(answers.email.trim())) return "Enter a valid email address.";
+      if (!answers.name.trim()) next.name = "Please enter your name.";
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(answers.email.trim())) next.email = "Please enter a valid email address.";
     }
     if (step === "profession") {
-      if (!answers.workplace.trim()) return "Say where you work.";
-      if (!answers.role.trim()) return "Say your title.";
-      if (!answers.city.trim()) return "Say which city you're in.";
-      if (!answers.country.trim()) return "Say which country you're in.";
+      if (!answers.workplace.trim()) next.workplace = "Please enter where you work.";
+      if (!answers.role.trim()) next.role = "Please enter your title.";
     }
-    if (step === "project") {
-      if (answers.workingOn.trim().length < 20) return "Give it a few sentences.";
+    if (step === "based") {
+      if (!answers.city.trim()) next.city = "Please enter your city.";
+      if (!resolveCountry(answers.country)) next.country = "Please enter your country.";
+    }
+    if (step === "project" && answers.workingOn.trim().length < 20) {
+      next.workingOn = "Please write a few sentences about what you're working on.";
     }
     if (step === "stack") {
-      if (answers.primaryPlatforms.length === 0) return "Pick at least one primary platform.";
-      if (answers.codingAgents.length === 0) return "Pick at least one coding agent.";
+      if (answers.primaryPlatforms.length === 0) next.primaryPlatforms = "Please pick at least one primary platform.";
+      if (answers.codingAgents.length === 0) next.codingAgents = "Please pick at least one coding agent.";
     }
-    if (step === "wants" && answers.wants.length === 0) return "Pick at least one.";
-    if (step === "bottleneck" && answers.bottlenecks.length === 0) return "Pick at least one.";
+    if (step === "wants" && answers.wants.length === 0) next.wants = "Please pick at least one thing you want from the group.";
+    if (step === "bottleneck" && answers.bottlenecks.length === 0) next.bottlenecks = "Please pick at least one bottleneck.";
     if (step === "commit" && answers.feedback !== true) {
-      return answers.feedback === false
-        ? "We need a yes on this before we can review the application."
-        : "Pick yes or no.";
+      next.feedback =
+        answers.feedback === false
+          ? "Please choose yes if you can make that commitment."
+          : "Please pick yes or no.";
     }
-    return null;
-  }
-
-  function flash(then: () => void) {
-    setGlitch(true);
-    window.setTimeout(() => {
-      then();
-      window.setTimeout(() => setGlitch(false), 280);
-    }, 160);
+    return next;
   }
 
   function payload() {
@@ -125,7 +131,7 @@ export function GroupForm() {
       workplace: answers.workplace,
       role: answers.role,
       city: answers.city,
-      country: answers.country,
+      country: resolveCountry(answers.country) ?? answers.country,
       workingOn: answers.workingOn,
       primaryPlatforms: answers.primaryPlatforms,
       codingAgents: answers.codingAgents,
@@ -140,24 +146,20 @@ export function GroupForm() {
 
   async function next(event?: FormEvent) {
     event?.preventDefault();
-    if (clip || glitch || sending) return;
+    if (sending) return;
     sound.unlock();
-    const issue = problem();
-    setError(issue);
-    if (issue) {
-      sound.play("glitch");
-      return;
+    const issues = problems();
+    setErrors(issues);
+    setFormError(null);
+    if (Object.keys(issues).length > 0) return;
+    if (step === "based") {
+      const country = resolveCountry(answers.country);
+      if (country) setAnswers((current) => ({ ...current, country }));
     }
     const at = STEPS.indexOf(step as (typeof STEPS)[number]);
-    if (step === "name") {
-      sound.play("glitch");
-      setGlitch(true);
-      window.setTimeout(() => setClip(true), 220);
-      return;
-    }
     if (at < STEPS.length - 1) {
       sound.play("click");
-      flash(() => setStep(STEPS[at + 1]!));
+      setStep(STEPS[at + 1]!);
       return;
     }
     sound.play("subscribe");
@@ -170,142 +172,220 @@ export function GroupForm() {
       });
       const body = (await response.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
       if (!response.ok || !body?.ok) {
-        setError(body?.error ?? "Something went wrong. Try again.");
+        setFormError(body?.error ?? "Something went wrong. Try again.");
         setSending(false);
-        sound.play("glitch");
         return;
       }
-      flash(() => setStep("done"));
+      setStep("done");
     } catch {
-      setError("Something went wrong. Try again.");
+      setFormError("Something went wrong. Try again.");
       setSending(false);
-      sound.play("glitch");
     }
   }
 
   function back() {
-    if (clip || glitch) return;
     const at = STEPS.indexOf(step as (typeof STEPS)[number]);
     if (at <= 0) return;
     sound.unlock();
     sound.play("close");
-    setError(null);
-    flash(() => setStep(STEPS[at - 1]!));
+    setErrors({});
+    setFormError(null);
+    setStep(STEPS[at - 1]!);
   }
 
-  function typed(key: keyof Answers, value: string) {
-    sound.unlock();
-    sound.play("type");
-    set(key, value);
-  }
-
-  function toggle(key: "wants", id: string) {
+  function toggle(key: "wants" | "primaryPlatforms" | "codingAgents", id: string) {
     const on = answers[key].includes(id);
+    sound.unlock();
     sound.play(on ? "uncheck" : "check");
     set(key, on ? answers[key].filter((item) => item !== id) : [...answers[key], id]);
   }
 
-  function toggleCapped(key: "primaryPlatforms" | "codingAgents" | "bottlenecks", id: string, max: number) {
+  function toggleCapped(key: "bottlenecks", id: string, max: number) {
     const current = answers[key];
     const on = current.includes(id);
+    sound.unlock();
     if (on) {
       sound.play("uncheck");
       set(key, current.filter((item) => item !== id));
       return;
     }
-    if (current.length >= max) {
-      sound.play("glitch");
-      return;
-    }
+    if (current.length >= max) return;
     sound.play("check");
     set(key, [...current, id]);
   }
 
   return (
-    <main className={`group-screen${glitch ? " is-glitching" : ""}`}>
-      <VoidField />
-      <form className={`group-box${clip ? " is-clip" : ""}`} onSubmit={next} onPointerDown={() => sound.unlock()} noValidate>
-        <header className="group-head">
-          <p className="group-dots" aria-label={step === "done" ? "Done" : `Step ${index + 1} of ${STEPS.length}`}>
-            {STEPS.map((item, i) => (
-              <span key={item} className={i === index ? "is-on" : i < index ? "is-done" : ""} />
-            ))}
-          </p>
-          <SoundToggle />
-        </header>
+    <div
+      className="lead-shell mx-auto flex min-h-dvh w-full max-w-[440px] flex-col px-5 pb-[calc(24px+env(safe-area-inset-bottom))] pt-[calc(18px+env(safe-area-inset-top))]"
+      onPointerDown={() => sound.unlock()}
+    >
+      <div className="mb-4 flex min-h-11 items-center justify-between gap-3">
+        {index > 0 && step !== "done" ? (
+          <button type="button" className="lead-quiet min-h-11 px-1 text-[15px]" onClick={back}>
+            Back
+          </button>
+        ) : (
+          <p className="m-0 text-[11px] uppercase tracking-[0.2em] text-[#9aa3b2]">The Platform Rewind</p>
+        )}
+        <SoundToggle />
+      </div>
 
+      {step !== "done" ? (
+        <div className="mb-7 h-[3px] overflow-hidden bg-white/10" aria-hidden="true">
+          <span className="block h-full bg-[#c8f542] transition-[width] duration-300" style={{ width: `${progress}%` }} />
+        </div>
+      ) : null}
+
+      <form className="lead-stage flex flex-1 flex-col" onSubmit={next} noValidate key={step}>
         {step === "name" && (
           <>
-            <h1 className="group-title">You&apos;re expected, Cadet!</h1>
-            <p className="group-line">
+            <h1 className="lead-serif mb-3.5 text-[clamp(34px,9vw,46px)] leading-[1.05] tracking-[-0.02em]">
+              You&apos;re expected, Cadet!
+            </h1>
+            <p className="mb-5 text-[#d5d0c4]">
               Earth developers, the agentic era is already out here. This is an application to join the curated WhatsApp
               community. We read every one.
             </p>
-            <Field label="Name" value={answers.name} onChange={(value) => typed("name", value)} autoFocus />
-            <Field label="Email" type="email" value={answers.email} onChange={(value) => typed("email", value)} />
-            <p className="group-privacy">{PRIVACY}</p>
+            <div className="grid gap-3.5">
+              <Field label="Name" value={answers.name} error={errors.name} onChange={(value) => set("name", value)} autoFocus />
+              <Field
+                label="Email"
+                type="email"
+                value={answers.email}
+                error={errors.email}
+                onChange={(value) => set("email", value)}
+              />
+            </div>
+            <p className="mt-4 text-[13px] leading-snug text-[#9aa3b2]">{PRIVACY}</p>
           </>
         )}
 
-        {step === "profession" && !clip && (
+        {step === "profession" && (
           <>
-            <h1 className="group-title">What is your profession?</h1>
-            <p className="group-line">Where you work, and what you do there. Independent is fine.</p>
-            <Field label="Where do you work?" value={answers.workplace} onChange={(value) => typed("workplace", value)} autoFocus placeholder="Company, or independent" />
-            <Field label="What's your title?" value={answers.role} onChange={(value) => typed("role", value)} placeholder="Engineer, founder, designer…" />
-            <p className="group-line">Where you&apos;re based (helps us point conference tickets your way when the moment arrives).</p>
-            <div className="group-pair">
-              <Field label="City" value={answers.city} onChange={(value) => typed("city", value)} autoComplete="address-level2" />
-              <Field label="Country" value={answers.country} onChange={(value) => typed("country", value)} autoComplete="country-name" />
+            <StepLabel index={index} />
+            <h1 className="lead-serif mb-3 text-[clamp(28px,7.4vw,38px)] leading-[1.12] tracking-[-0.02em]">
+              What is your profession?
+            </h1>
+            <p className="mb-5 text-[#d5d0c4]">Where you work, and what you do there. Independent is fine.</p>
+            <div className="grid gap-3.5">
+              <Field
+                label="Where do you work?"
+                value={answers.workplace}
+                error={errors.workplace}
+                onChange={(value) => set("workplace", value)}
+                autoFocus
+                placeholder="Company, or independent"
+              />
+              <Field
+                label="What's your title?"
+                value={answers.role}
+                error={errors.role}
+                onChange={(value) => set("role", value)}
+                placeholder="Engineer, founder, designer…"
+              />
+            </div>
+          </>
+        )}
+
+        {step === "based" && (
+          <>
+            <StepLabel index={index} />
+            <h1 className="lead-serif mb-3 text-[clamp(28px,7.4vw,38px)] leading-[1.12] tracking-[-0.02em]">
+              Where are you based?
+            </h1>
+            <p className="mb-5 text-[#d5d0c4]">This helps us give away conference tickets.</p>
+            <div className="grid gap-3.5">
+              <Typeahead
+                label="Country"
+                value={answers.country}
+                error={errors.country}
+                options={countryOptions}
+                allowCustom={false}
+                autoComplete="country-name"
+                placeholder="Start typing a country"
+                onChange={(value) => set("country", value)}
+              />
+              <Typeahead
+                label="City"
+                value={answers.city}
+                error={errors.city}
+                options={cityOptions}
+                autoComplete="address-level2"
+                placeholder="Start typing a city"
+                onChange={(value) => set("city", value)}
+              />
             </div>
           </>
         )}
 
         {step === "project" && (
           <>
-            <h1 className="group-title">What are you working on?</h1>
-            <p className="group-line">A few sentences. What it is, where it stands, and what you want to move forward.</p>
-            <textarea
-              className="group-area group-area-project"
-              value={answers.workingOn}
-              autoFocus
-              rows={5}
-              placeholder="I'm building… It's at… I want to…"
-              onChange={(event) => typed("workingOn", event.target.value)}
-            />
+            <StepLabel index={index} />
+            <h1 className="lead-serif mb-3 text-[clamp(28px,7.4vw,38px)] leading-[1.12] tracking-[-0.02em]">
+              What are you working on?
+            </h1>
+            <p className="mb-5 text-[#d5d0c4]">A few sentences. What it is, where it stands, and what you want to move forward.</p>
+            <label className="grid gap-1.5">
+              <span className="sr-only">What are you working on?</span>
+              <textarea
+                className={`lead-area${errors.workingOn ? " is-invalid" : ""}`}
+                value={answers.workingOn}
+                autoFocus
+                rows={5}
+                placeholder="I'm building… It's at… I want to…"
+                aria-invalid={errors.workingOn ? true : undefined}
+                onChange={(event) => set("workingOn", event.target.value)}
+              />
+              {errors.workingOn ? (
+                <p className="lead-error" role="alert">
+                  {errors.workingOn}
+                </p>
+              ) : null}
+            </label>
           </>
         )}
 
         {step === "stack" && (
           <>
-            <h1 className="group-title">What do you mostly build with?</h1>
-            <p className="group-line">Primary platform, then the agents you ship with.</p>
-            <div className="group-stack">
-              <section className="group-stack-section">
-                <div className="group-stack-head">
-                  <p className="group-stack-label">Primary platform</p>
-                  <p className="group-hint">Pick up to 2</p>
+            <StepLabel index={index} />
+            <h1 className="lead-serif mb-3 text-[clamp(28px,7.4vw,38px)] leading-[1.12] tracking-[-0.02em]">
+              What do you mostly build with?
+            </h1>
+            <p className="mb-5 text-[#d5d0c4]">Primary platform, then the agents you ship with. Pick any that fit.</p>
+            <div className="join-stack">
+              <section>
+                <div className="join-stack-head">
+                  <p className="m-0 text-[13px] text-[#9aa3b2]">Primary platform</p>
                 </div>
                 <Picks
                   items={GROUP_PLATFORMS}
                   selected={answers.primaryPlatforms}
                   chips
-                  disabled={(id) => !answers.primaryPlatforms.includes(id) && answers.primaryPlatforms.length >= MAX_PRIMARY_PLATFORMS}
-                  onToggle={(id) => toggleCapped("primaryPlatforms", id, MAX_PRIMARY_PLATFORMS)}
+                  invalid={Boolean(errors.primaryPlatforms)}
+                  onToggle={(id) => toggle("primaryPlatforms", id)}
                 />
+                {errors.primaryPlatforms ? (
+                  <p className="lead-error mt-2" role="alert">
+                    {errors.primaryPlatforms}
+                  </p>
+                ) : null}
               </section>
-              <section className="group-stack-section">
-                <div className="group-stack-head">
-                  <p className="group-stack-label">Main coding agent</p>
-                  <p className="group-hint">Pick up to 2</p>
+              <section>
+                <div className="join-stack-head">
+                  <p className="m-0 text-[13px] text-[#9aa3b2]">Main coding agent</p>
                 </div>
                 <Picks
                   items={GROUP_AGENTS}
                   selected={answers.codingAgents}
                   chips
-                  disabled={(id) => !answers.codingAgents.includes(id) && answers.codingAgents.length >= MAX_CODING_AGENTS}
-                  onToggle={(id) => toggleCapped("codingAgents", id, MAX_CODING_AGENTS)}
+                  invalid={Boolean(errors.codingAgents)}
+                  onToggle={(id) => toggle("codingAgents", id)}
                 />
+                {errors.codingAgents ? (
+                  <p className="lead-error mt-2" role="alert">
+                    {errors.codingAgents}
+                  </p>
+                ) : null}
               </section>
             </div>
           </>
@@ -313,17 +393,25 @@ export function GroupForm() {
 
         {step === "wants" && (
           <>
-            <h1 className="group-title">What do you want from the group?</h1>
-            <p className="group-line">Pick any that fit. The box under them is optional.</p>
-            <Picks items={GROUP_WANTS} selected={answers.wants} grid onToggle={(id) => toggle("wants", id)} />
-            <label className="group-field">
-              <span>Anything else?</span>
+            <StepLabel index={index} />
+            <h1 className="lead-serif mb-3 text-[clamp(28px,7.4vw,38px)] leading-[1.12] tracking-[-0.02em]">
+              What do you want from the group?
+            </h1>
+            <p className="mb-5 text-[#d5d0c4]">Pick any that fit. The box under them is optional.</p>
+            <Picks items={GROUP_WANTS} selected={answers.wants} invalid={Boolean(errors.wants)} onToggle={(id) => toggle("wants", id)} />
+            {errors.wants ? (
+              <p className="lead-error mt-2" role="alert">
+                {errors.wants}
+              </p>
+            ) : null}
+            <label className="mt-4 grid gap-1.5">
+              <span className="text-[13px] text-[#9aa3b2]">Anything else?</span>
               <textarea
-                className="group-area group-area-short"
+                className="lead-area min-h-[88px]"
                 value={answers.wantsNote}
                 rows={2}
                 placeholder="Optional"
-                onChange={(event) => typed("wantsNote", event.target.value)}
+                onChange={(event) => set("wantsNote", event.target.value)}
               />
             </label>
           </>
@@ -331,23 +419,32 @@ export function GroupForm() {
 
         {step === "bottleneck" && (
           <>
-            <h1 className="group-title">What&apos;s your biggest bottleneck right now?</h1>
-            <p className="group-line">Pick up to 3. The note is optional.</p>
+            <StepLabel index={index} />
+            <h1 className="lead-serif mb-3 text-[clamp(28px,7.4vw,38px)] leading-[1.12] tracking-[-0.02em]">
+              What&apos;s your biggest bottleneck right now?
+            </h1>
+            <p className="mb-5 text-[#d5d0c4]">Pick up to 3. The note is optional.</p>
             <Picks
               items={GROUP_BOTTLENECKS}
               selected={answers.bottlenecks}
               chips
+              invalid={Boolean(errors.bottlenecks)}
               disabled={(id) => !answers.bottlenecks.includes(id) && answers.bottlenecks.length >= MAX_BOTTLENECKS}
               onToggle={(id) => toggleCapped("bottlenecks", id, MAX_BOTTLENECKS)}
             />
-            <label className="group-field">
-              <span>Anything to add?</span>
+            {errors.bottlenecks ? (
+              <p className="lead-error mt-2" role="alert">
+                {errors.bottlenecks}
+              </p>
+            ) : null}
+            <label className="mt-4 grid gap-1.5">
+              <span className="text-[13px] text-[#9aa3b2]">Anything to add?</span>
               <textarea
-                className="group-area group-area-short"
+                className="lead-area min-h-[88px]"
                 value={answers.bottleneckNote}
                 rows={2}
                 placeholder="Optional"
-                onChange={(event) => typed("bottleneckNote", event.target.value)}
+                onChange={(event) => set("bottleneckNote", event.target.value)}
               />
             </label>
           </>
@@ -355,29 +452,46 @@ export function GroupForm() {
 
         {step === "commit" && (
           <>
-            <h1 className="group-title">One commitment</h1>
-            <p className="group-line">This is you saying it out loud.</p>
+            <StepLabel index={index} />
+            <h1 className="lead-serif mb-3 text-[clamp(28px,7.4vw,38px)] leading-[1.12] tracking-[-0.02em]">
+              Let&apos;s make one commitment
+            </h1>
+            <p className="mb-5 text-[#d5d0c4]">This is you saying it out loud.</p>
             <YesNo
               label="Will you show up, introduce yourself, and give honest feedback to others?"
               value={answers.feedback}
+              error={errors.feedback}
               onChange={(value) => {
+                sound.unlock();
                 sound.play(value ? "check" : "uncheck");
                 set("feedback", value);
               }}
             />
-            <p className="group-privacy">{PRIVACY}</p>
+            <p className="mt-4 text-[13px] leading-snug text-[#9aa3b2]">{PRIVACY}</p>
           </>
         )}
 
-        {step === "done" && <Done />}
-
-        {error && (
-          <p className="group-error" role="alert">
-            {error}
-          </p>
+        {step === "done" && (
+          <>
+            <h1 className="lead-serif mb-3.5 text-[clamp(34px,9vw,46px)] leading-[1.05] tracking-[-0.02em]">
+              Transmission received.
+            </h1>
+            <p className="mb-6 text-[#d5d0c4]">
+              We review applications by hand. If it&apos;s a fit, we&apos;ll send the WhatsApp invite to the email you gave us.
+            </p>
+            <Link className="lead-cta mt-auto" href="/">
+              Exit
+            </Link>
+          </>
         )}
 
-        <label className="term-hp" aria-hidden="true">
+        {formError ? (
+          <p className="lead-form-error" role="alert">
+            {formError}
+          </p>
+        ) : null}
+
+        <label className="absolute -left-[10000px] h-px w-px overflow-hidden" aria-hidden="true">
           Company website
           <input
             name="hp_field"
@@ -389,133 +503,31 @@ export function GroupForm() {
           />
         </label>
 
-        {step !== "done" && !clip && (
-          <div className="group-actions">
-            {index > 0 && (
-              <button type="button" className="group-back" onClick={back}>
-                Back
-              </button>
-            )}
-            <button type="submit" className="term-send" disabled={sending}>
-              {step === "commit" ? (sending ? "Sending…" : "Send") : "Continue"}
+        {step !== "done" ? (
+          <div className="lead-cta-dock">
+            <button type="submit" className="lead-cta" disabled={sending}>
+              {step === "commit" ? (sending ? "Sending…" : "Send application") : "Continue"}
             </button>
           </div>
-        )}
-
-        {clip && <Clip onDone={finishClip} />}
+        ) : null}
       </form>
-    </main>
-  );
-}
-
-function Clip({ onDone }: { onDone: () => void }) {
-  const ref = useRef<HTMLVideoElement>(null);
-  const muted = useSyncExternalStore(
-    (listener) => sound.subscribe(listener),
-    () => sound.muted,
-    () => true,
-  );
-
-  useEffect(() => {
-    const video = ref.current;
-    if (!video) return;
-    video.muted = muted;
-    if (!muted) void video.play().catch(() => undefined);
-  }, [muted]);
-
-  return (
-    <div className="group-clip">
-      <video ref={ref} src={CLIP} autoPlay playsInline muted={muted} onEnded={onDone} />
-      <SoundToggle className="group-clip-sound" />
-      <div className="group-actions group-clip-actions">
-        <button type="button" className="term-send" onClick={onDone}>
-          Skip
-        </button>
-      </div>
     </div>
   );
 }
 
-function Done() {
+function StepLabel({ index }: { index: number }) {
   return (
-    <>
-      <h1 className="group-title">Transmission received.</h1>
-      <p className="group-line">
-        We review applications by hand. If it&apos;s a fit, we&apos;ll send the WhatsApp invite to the email you gave us.
-      </p>
-      <div className="group-actions">
-        <Link className="term-send" href="/">
-          Exit
-        </Link>
-      </div>
-    </>
+    <p className="mb-2.5 text-[13px] uppercase tracking-[0.08em] text-[#9aa3b2]">
+      Step {index + 1} of {STEPS.length}
+    </p>
   );
-}
-
-/** The same wireframe void, drifting pixels and edge dither as the room. */
-function VoidField() {
-  const ref = useRef<HTMLCanvasElement>(null);
-
-  useEffect(() => {
-    const canvas = ref.current;
-    const ctx = canvas?.getContext("2d");
-    if (!canvas || !ctx) return;
-    const scale = 3;
-    let mapW = 1;
-    let mapH = 1;
-    let origin = { x: 0, y: 0 };
-    let drifters: Drifter[] = [];
-    let frame = 0;
-
-    const layout = () => {
-      mapW = Math.max(32, Math.round(window.innerWidth / scale * 0.8));
-      mapH = Math.max(32, Math.round(window.innerHeight / scale * 0.8));
-      const built = buildVoid(mapW, mapH);
-      origin = built.origin;
-      canvas.width = built.canvas.width;
-      canvas.height = built.canvas.height;
-      ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(built.canvas, 0, 0);
-      const plate = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      const now = performance.now() / 1000;
-      drifters = Array.from({ length: 16 }, () => spawnDrifter(mapW, mapH, now - Math.random() * 4));
-      const fade = buildScreenFade(canvas.width, canvas.height, 2);
-      const loop = (ms: number) => {
-        frame = requestAnimationFrame(loop);
-        ctx.putImageData(plate, 0, 0);
-        const sec = ms / 1000;
-        drifters = drifters.filter((d) => sec - d.born < d.life);
-        while (drifters.length < 16) drifters.push(spawnDrifter(mapW, mapH, sec));
-        for (const d of drifters) {
-          const age = (sec - d.born) / d.life;
-          const alpha = age < 0.15 ? age / 0.15 : 1 - (age - 0.15) / 0.85;
-          if (alpha <= 0) continue;
-          ctx.globalAlpha = Math.min(1, alpha);
-          ctx.fillStyle = d.color;
-          ctx.fillRect(origin.x + d.x + d.vx * (sec - d.born), origin.y + d.y + d.vy * (sec - d.born), d.w, d.h);
-        }
-        ctx.globalAlpha = 1;
-        ctx.drawImage(fade, 0, 0);
-      };
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(loop);
-    };
-
-    layout();
-    window.addEventListener("resize", layout);
-    return () => {
-      cancelAnimationFrame(frame);
-      window.removeEventListener("resize", layout);
-    };
-  }, []);
-
-  return <canvas ref={ref} className="group-void" aria-hidden="true" />;
 }
 
 function Field({
   label,
   value,
   onChange,
+  error,
   type = "text",
   autoFocus,
   placeholder,
@@ -524,22 +536,30 @@ function Field({
   label: string;
   value: string;
   onChange: (value: string) => void;
+  error?: string;
   type?: string;
   autoFocus?: boolean;
   placeholder?: string;
   autoComplete?: string;
 }) {
   return (
-    <label className="term-input group-field">
-      <span>{label}</span>
+    <label className="grid gap-1.5">
+      <span className="text-[13px] text-[#9aa3b2]">{label}</span>
       <input
+        className={`lead-input${error ? " is-invalid" : ""}`}
         type={type}
         value={value}
         placeholder={placeholder}
         autoFocus={autoFocus}
         autoComplete={autoComplete}
+        aria-invalid={error ? true : undefined}
         onChange={(event) => onChange(event.target.value)}
       />
+      {error ? (
+        <p className="lead-error" role="alert">
+          {error}
+        </p>
+      ) : null}
     </label>
   );
 }
@@ -548,19 +568,19 @@ function Picks({
   items,
   selected,
   chips,
-  grid,
   disabled,
+  invalid,
   onToggle,
 }: {
   items: readonly { id: string; label: string }[];
   selected: string[];
   chips?: boolean;
-  grid?: boolean;
   disabled?: (id: string) => boolean;
+  invalid?: boolean;
   onToggle: (id: string) => void;
 }) {
   return (
-    <div className={`group-picks${chips ? " is-chips" : ""}${grid ? " is-grid" : ""}`}>
+    <div className={`${chips ? "lead-chips" : "grid gap-2.5"}${invalid ? " lead-picks is-invalid" : " lead-picks"}`}>
       {items.map((item) => {
         const on = selected.includes(item.id);
         const off = disabled?.(item.id) ?? false;
@@ -568,7 +588,7 @@ function Picks({
           <button
             key={item.id}
             type="button"
-            className={on ? "is-on" : ""}
+            className={`lead-choice${on ? " is-on" : ""}`}
             aria-pressed={on}
             disabled={off}
             onClick={() => onToggle(item.id)}
@@ -581,18 +601,43 @@ function Picks({
   );
 }
 
-function YesNo({ label, value, onChange }: { label: string; value: boolean | null; onChange: (value: boolean) => void }) {
+function YesNo({
+  label,
+  value,
+  error,
+  onChange,
+}: {
+  label: string;
+  value: boolean | null;
+  error?: string;
+  onChange: (value: boolean) => void;
+}) {
   return (
-    <fieldset className="group-yesno">
-      <legend>{label}</legend>
-      <div>
-        <button type="button" className={value === true ? "is-on" : ""} aria-pressed={value === true} onClick={() => onChange(true)}>
+    <fieldset className={`m-0 border-0 p-0${error ? " lead-yesno is-invalid" : ""}`}>
+      <legend className="mb-3 text-[16px] text-[#f4f1e8]">{label}</legend>
+      <div className="join-yesno">
+        <button
+          type="button"
+          className={`lead-choice text-center${value === true ? " is-on" : ""}`}
+          aria-pressed={value === true}
+          onClick={() => onChange(true)}
+        >
           Yes
         </button>
-        <button type="button" className={value === false ? "is-on" : ""} aria-pressed={value === false} onClick={() => onChange(false)}>
+        <button
+          type="button"
+          className={`lead-choice text-center${value === false ? " is-on" : ""}`}
+          aria-pressed={value === false}
+          onClick={() => onChange(false)}
+        >
           No
         </button>
       </div>
+      {error ? (
+        <p className="lead-error mt-2" role="alert">
+          {error}
+        </p>
+      ) : null}
     </fieldset>
   );
 }
