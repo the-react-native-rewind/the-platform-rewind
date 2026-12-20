@@ -6,10 +6,16 @@ import { SoundToggle } from "@/game/SoundToggle";
 import { sound } from "@/game/sound";
 import { buildScreenFade, buildVoid, spawnDrifter, type Drifter } from "@/game/sim";
 import {
+  GROUP_AGENTS,
   GROUP_BOTTLENECKS,
   GROUP_LINKS,
-  GROUP_STACK,
+  GROUP_MOBILE_STACK,
+  GROUP_PLATFORMS,
   GROUP_WANTS,
+  MAX_BOTTLENECKS,
+  MAX_CODING_AGENTS,
+  MOBILE_STACK_NONE,
+  isMobilePlatform,
   normalizeLink,
   type GroupLinkId,
 } from "@/lib/group/apply";
@@ -29,10 +35,12 @@ type Answers = {
   x: string;
   github: string;
   project: string;
-  stack: string[];
+  primaryPlatform: string | null;
+  codingAgents: string[];
+  mobileStack: string[];
   wants: string[];
   wantsNote: string;
-  bottleneck: string | null;
+  bottlenecks: string[];
   bottleneckNote: string;
   feedback: boolean | null;
 };
@@ -49,10 +57,12 @@ const EMPTY: Answers = {
   x: "",
   github: "",
   project: "",
-  stack: [],
+  primaryPlatform: null,
+  codingAgents: [],
+  mobileStack: [],
   wants: [],
   wantsNote: "",
-  bottleneck: null,
+  bottlenecks: [],
   bottleneckNote: "",
   feedback: null,
 };
@@ -108,9 +118,12 @@ export function GroupForm() {
       }
       if (!any) return "Add at least one link.";
     }
-    if (step === "stack" && answers.stack.length === 0) return "Pick at least one.";
+    if (step === "stack") {
+      if (!answers.primaryPlatform) return "Pick a primary platform.";
+      if (answers.codingAgents.length === 0) return "Pick at least one coding agent.";
+    }
     if (step === "wants" && answers.wants.length === 0) return "Pick at least one.";
-    if (step === "bottleneck" && !answers.bottleneck) return "Pick the one that fits best.";
+    if (step === "bottleneck" && answers.bottlenecks.length === 0) return "Pick at least one.";
     if (step === "commit" && answers.feedback !== true) {
       return answers.feedback === false
         ? "We need a yes on this before we can review the application."
@@ -142,10 +155,12 @@ export function GroupForm() {
         github: answers.github,
         project: answers.project,
       },
-      stack: answers.stack,
+      primaryPlatform: answers.primaryPlatform,
+      codingAgents: answers.codingAgents,
+      mobileStack: isMobilePlatform(answers.primaryPlatform) ? answers.mobileStack : [],
       wants: answers.wants,
       wantsNote: answers.wantsNote,
-      bottleneck: answers.bottleneck,
+      bottlenecks: answers.bottlenecks,
       bottleneckNote: answers.bottleneckNote,
       feedback: answers.feedback,
       hp_field: hp,
@@ -213,10 +228,52 @@ export function GroupForm() {
     set(key, value);
   }
 
-  function toggle(key: "stack" | "wants", id: string) {
+  function toggle(key: "wants", id: string) {
     const on = answers[key].includes(id);
     sound.play(on ? "uncheck" : "check");
     set(key, on ? answers[key].filter((item) => item !== id) : [...answers[key], id]);
+  }
+
+  function toggleCapped(key: "codingAgents" | "bottlenecks", id: string, max: number) {
+    const current = answers[key];
+    const on = current.includes(id);
+    if (on) {
+      sound.play("uncheck");
+      set(key, current.filter((item) => item !== id));
+      return;
+    }
+    if (current.length >= max) {
+      sound.play("glitch");
+      return;
+    }
+    sound.play("check");
+    set(key, [...current, id]);
+  }
+
+  function pickPlatform(id: string) {
+    const next = answers.primaryPlatform === id ? null : id;
+    sound.play(next ? "check" : "uncheck");
+    setAnswers((current) => ({
+      ...current,
+      primaryPlatform: next,
+      mobileStack: isMobilePlatform(next) ? current.mobileStack : [],
+    }));
+    setError(null);
+  }
+
+  function toggleMobile(id: string) {
+    const current = answers.mobileStack;
+    const on = current.includes(id);
+    sound.play(on ? "uncheck" : "check");
+    if (on) {
+      set("mobileStack", current.filter((item) => item !== id));
+      return;
+    }
+    if (id === MOBILE_STACK_NONE) {
+      set("mobileStack", [MOBILE_STACK_NONE]);
+      return;
+    }
+    set("mobileStack", [...current.filter((item) => item !== MOBILE_STACK_NONE), id]);
   }
 
   return (
@@ -289,10 +346,37 @@ export function GroupForm() {
         {step === "stack" && (
           <>
             <h1 className="group-title">What do you mostly build with?</h1>
-            <p className="group-line">
-              Stack matters less than it used to. Shipping with agents matters more. Tap whatever fits.
-            </p>
-            <Picks items={GROUP_STACK} selected={answers.stack} chips onToggle={(id) => toggle("stack", id)} />
+            <p className="group-line">Primary platform, then the agents you ship with.</p>
+            <div className="group-stack">
+              <section className="group-stack-section">
+                <p className="group-stack-label">Primary platform</p>
+                <Picks
+                  items={GROUP_PLATFORMS}
+                  selected={answers.primaryPlatform ? [answers.primaryPlatform] : []}
+                  chips
+                  onToggle={pickPlatform}
+                />
+              </section>
+              <section className="group-stack-section">
+                <div className="group-stack-head">
+                  <p className="group-stack-label">Main coding agent</p>
+                  <p className="group-hint">Pick up to 2</p>
+                </div>
+                <Picks
+                  items={GROUP_AGENTS}
+                  selected={answers.codingAgents}
+                  chips
+                  disabled={(id) => !answers.codingAgents.includes(id) && answers.codingAgents.length >= MAX_CODING_AGENTS}
+                  onToggle={(id) => toggleCapped("codingAgents", id, MAX_CODING_AGENTS)}
+                />
+              </section>
+              {isMobilePlatform(answers.primaryPlatform) && (
+                <section className="group-stack-section">
+                  <p className="group-stack-label">Mobile stack you ship with</p>
+                  <Picks items={GROUP_MOBILE_STACK} selected={answers.mobileStack} chips onToggle={toggleMobile} />
+                </section>
+              )}
+            </div>
           </>
         )}
 
@@ -317,15 +401,13 @@ export function GroupForm() {
         {step === "bottleneck" && (
           <>
             <h1 className="group-title">What&apos;s your biggest bottleneck right now?</h1>
-            <p className="group-line">Pick the one that fits best. The note is optional.</p>
+            <p className="group-line">Pick up to 3. The note is optional.</p>
             <Picks
               items={GROUP_BOTTLENECKS}
-              selected={answers.bottleneck ? [answers.bottleneck] : []}
+              selected={answers.bottlenecks}
               chips
-              onToggle={(id) => {
-                sound.play(answers.bottleneck === id ? "uncheck" : "check");
-                set("bottleneck", answers.bottleneck === id ? null : id);
-              }}
+              disabled={(id) => !answers.bottlenecks.includes(id) && answers.bottlenecks.length >= MAX_BOTTLENECKS}
+              onToggle={(id) => toggleCapped("bottlenecks", id, MAX_BOTTLENECKS)}
             />
             <label className="group-field">
               <span>Anything to add?</span>
@@ -536,20 +618,30 @@ function Picks({
   selected,
   chips,
   grid,
+  disabled,
   onToggle,
 }: {
   items: readonly { id: string; label: string }[];
   selected: string[];
   chips?: boolean;
   grid?: boolean;
+  disabled?: (id: string) => boolean;
   onToggle: (id: string) => void;
 }) {
   return (
     <div className={`group-picks${chips ? " is-chips" : ""}${grid ? " is-grid" : ""}`}>
       {items.map((item) => {
         const on = selected.includes(item.id);
+        const off = disabled?.(item.id) ?? false;
         return (
-          <button key={item.id} type="button" className={on ? "is-on" : ""} aria-pressed={on} onClick={() => onToggle(item.id)}>
+          <button
+            key={item.id}
+            type="button"
+            className={on ? "is-on" : ""}
+            aria-pressed={on}
+            disabled={off}
+            onClick={() => onToggle(item.id)}
+          >
             {item.label}
           </button>
         );

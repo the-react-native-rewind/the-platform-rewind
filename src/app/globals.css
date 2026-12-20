@@ -3418,6 +3418,7 @@ input.bye-gone-box {
 
   .group-title {
     font-size: 1.7em;
+    margin-bottom: 10px;
   }
 
   .group-field input,
@@ -3433,6 +3434,23 @@ input.bye-gone-box {
 
   .group-pair {
     gap: 0;
+  }
+
+  .group-line {
+    margin-bottom: 8px;
+  }
+
+  .group-stack {
+    gap: 8px;
+  }
+
+  .group-picks {
+    gap: 6px;
+    margin-bottom: 8px;
+  }
+
+  .group-picks.is-chips button {
+    padding: 0.28em 0.55em;
   }
 }
 
@@ -3548,6 +3566,11 @@ input.bye-gone-box {
   border-color: var(--g1);
 }
 
+.group-picks button:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+
 .group-picks.is-chips {
   flex-direction: row;
   flex-wrap: wrap;
@@ -3617,6 +3640,38 @@ input.bye-gone-box {
 
 .group-line-follow {
   margin-top: 14px;
+}
+
+.group-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0 0 4px;
+}
+
+.group-stack-section .group-picks {
+  margin: 4px 0 0;
+}
+
+.group-stack-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.group-stack-label,
+.group-hint {
+  margin: 0;
+}
+
+.group-stack-label {
+  color: var(--g2);
+}
+
+.group-hint {
+  color: var(--g3);
+  font-size: 0.82em;
 }
 
 .group-privacy {

@@ -10,10 +10,12 @@ const valid = {
   country: "Germany",
   workingOn: "A small app",
   links: { linkedin: "linkedin.com/in/ada", x: "", github: "https://github.com/ada", project: "" },
-  stack: ["mobile", "ai"],
+  primaryPlatform: "react-native",
+  codingAgents: ["claude-code", "cursor"],
+  mobileStack: ["eas-update", "revenuecat"],
   wants: ["feedback", "people", "events"],
   wantsNote: "",
-  bottleneck: "seen",
+  bottlenecks: ["marketing", "feedback"],
   bottleneckNote: "",
   feedback: "yes",
 };
@@ -46,14 +48,39 @@ describe("parseGroupApplication", () => {
         github: "https://github.com/ada",
         project: "",
       },
-      stack: ["mobile", "ai"],
+      primaryPlatform: "react-native",
+      codingAgents: ["claude-code", "cursor"],
+      mobileStack: ["eas-update", "revenuecat"],
       wants: ["feedback", "people", "events"],
-      bottleneck: "seen",
+      bottlenecks: ["marketing", "feedback"],
       feedback: true,
     });
     expect(parsed).not.toHaveProperty("moveForward");
     expect(parsed).not.toHaveProperty("agentic");
     expect(parsed).not.toHaveProperty("guestPost");
+    expect(parsed).not.toHaveProperty("stack");
+    expect(parsed).not.toHaveProperty("bottleneck");
+  });
+
+  it("accepts a non-mobile platform with an empty mobile stack", () => {
+    const parsed = parseGroupApplication({
+      ...valid,
+      primaryPlatform: "web",
+      mobileStack: [],
+      codingAgents: ["codex"],
+      bottlenecks: ["ideation"],
+    });
+    expect(parsed).toMatchObject({
+      primaryPlatform: "web",
+      codingAgents: ["codex"],
+      mobileStack: [],
+      bottlenecks: ["ideation"],
+    });
+  });
+
+  it("accepts none of these yet as the only mobile stack pick", () => {
+    const parsed = parseGroupApplication({ ...valid, mobileStack: ["none"] });
+    expect(parsed).toMatchObject({ mobileStack: ["none"] });
   });
 
   it("rejects a missing email, no links, a no on the commitment, and unknown picks", () => {
@@ -61,10 +88,23 @@ describe("parseGroupApplication", () => {
     expect(parseGroupApplication({ ...valid, links: { linkedin: "", x: "", github: "", project: "" } })).toBe("Add at least one link.");
     expect(parseGroupApplication({ ...valid, links: { ...valid.links, github: "not a url" } })).toBe("Check the GitHub link.");
     expect(parseGroupApplication({ ...valid, city: "" })).toBe("Say which city you're in.");
-    expect(parseGroupApplication({ ...valid, stack: [] })).toBe("Pick at least one thing you mostly build with.");
+    expect(parseGroupApplication({ ...valid, primaryPlatform: "" })).toBe("Pick your primary platform.");
+    expect(parseGroupApplication({ ...valid, primaryPlatform: "mobile" })).toBe("Pick your primary platform.");
+    expect(parseGroupApplication({ ...valid, codingAgents: [] })).toBe("Pick one or two coding agents.");
+    expect(parseGroupApplication({ ...valid, codingAgents: ["claude-code", "cursor", "codex"] })).toBe("Pick one or two coding agents.");
+    expect(parseGroupApplication({ ...valid, codingAgents: ["nope"] })).toBe("Pick one or two coding agents.");
+    expect(parseGroupApplication({ ...valid, mobileStack: ["none", "eas-update"] })).toBe("Pick a mobile stack, or none of these yet.");
+    expect(parseGroupApplication({ ...valid, mobileStack: ["nope"] })).toBe("Check the mobile stack picks.");
+    expect(parseGroupApplication({ ...valid, primaryPlatform: "web", mobileStack: ["eas-update"] })).toBe(
+      "Mobile stack only applies to mobile platforms.",
+    );
     expect(parseGroupApplication({ ...valid, wants: [] })).toBe("Pick at least one thing you want from the group.");
     expect(parseGroupApplication({ ...valid, wants: ["nope"] })).toBe("Pick at least one thing you want from the group.");
-    expect(parseGroupApplication({ ...valid, bottleneck: "" })).toBe("Pick your biggest bottleneck.");
+    expect(parseGroupApplication({ ...valid, bottlenecks: [] })).toBe("Pick up to three bottlenecks.");
+    expect(parseGroupApplication({ ...valid, bottlenecks: ["ideation", "building", "agents", "marketing"] })).toBe(
+      "Pick up to three bottlenecks.",
+    );
+    expect(parseGroupApplication({ ...valid, bottlenecks: ["seen"] })).toBe("Pick up to three bottlenecks.");
     expect(parseGroupApplication({ ...valid, feedback: "no" })).toBe("We need a yes on this before we can review the application.");
   });
 });
