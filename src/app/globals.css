@@ -3427,7 +3427,6 @@ input.bye-gone-box {
   }
 
   .group-pair,
-  .group-links,
   .group-picks.is-grid {
     grid-template-columns: 1fr;
   }
@@ -3638,10 +3637,6 @@ input.bye-gone-box {
   margin-bottom: 12px;
 }
 
-.group-line-follow {
-  margin-top: 14px;
-}
-
 .group-stack {
   display: flex;
   flex-direction: column;
@@ -3697,17 +3692,6 @@ input.bye-gone-box {
 
 .group-pair .group-field {
   margin-bottom: 8px;
-}
-
-.group-links {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px 12px;
-  margin: 0 0 8px;
-}
-
-.group-links .group-field {
-  margin-bottom: 0;
 }
 
 .group-yesno {
