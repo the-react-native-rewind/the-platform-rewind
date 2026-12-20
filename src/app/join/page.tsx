@@ -3,7 +3,7 @@ import { GroupForm } from "./GroupForm";
 
 export const metadata: Metadata = {
   title: "You're expected, Cadet!",
-  description: "Earth developers, the agentic era is already out here. Come aboard.",
+  description: "Apply to join the curated WhatsApp community. We review every application by hand.",
 };
 
 export default function JoinPage() {

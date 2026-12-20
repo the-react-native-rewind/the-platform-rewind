@@ -3424,6 +3424,16 @@ input.bye-gone-box {
   .group-area {
     font-size: 16px;
   }
+
+  .group-pair,
+  .group-links,
+  .group-picks.is-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .group-pair {
+    gap: 0;
+  }
 }
 
 .group-screen.is-glitching .group-box {
@@ -3488,19 +3498,6 @@ input.bye-gone-box {
   background: #000;
 }
 
-.group-qr {
-  width: 220px;
-  height: 220px;
-  margin: 12px 0;
-  background: #fff;
-  padding: 8px;
-}
-
-.group-join {
-  color: var(--g1);
-  text-decoration: underline;
-}
-
 .group-area {
   width: 100%;
   min-height: 220px;
@@ -3518,6 +3515,10 @@ input.bye-gone-box {
 
 .group-area-short {
   min-height: 0;
+}
+
+.group-area-project {
+  min-height: 108px;
 }
 
 .group-area:focus {
@@ -3545,6 +3546,20 @@ input.bye-gone-box {
   background: var(--g1);
   color: var(--term-bg);
   border-color: var(--g1);
+}
+
+.group-picks.is-chips {
+  flex-direction: row;
+  flex-wrap: wrap;
+}
+
+.group-picks.is-chips button {
+  text-align: center;
+}
+
+.group-picks.is-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
 }
 
 .group-area::placeholder {
@@ -3600,6 +3615,17 @@ input.bye-gone-box {
   margin-bottom: 12px;
 }
 
+.group-line-follow {
+  margin-top: 14px;
+}
+
+.group-privacy {
+  margin: 0 0 8px;
+  color: var(--g3);
+  font-size: 0.82em;
+  line-height: 1.3;
+}
+
 .group-field {
   display: flex;
   flex-direction: column;
@@ -3608,44 +3634,44 @@ input.bye-gone-box {
   margin-bottom: 16px;
 }
 
+.group-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
 
-.group-scale,
+.group-pair .group-field {
+  margin-bottom: 8px;
+}
+
+.group-links {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 12px;
+  margin: 0 0 8px;
+}
+
+.group-links .group-field {
+  margin-bottom: 0;
+}
+
 .group-yesno {
   margin: 0 0 14px;
   padding: 0;
   border: 0;
 }
 
-.group-scale legend,
 .group-yesno legend {
   margin-bottom: 8px;
   color: var(--g2);
 }
 
-.group-scale {
-  container-type: inline-size;
-}
-
-.group-scale div,
 .group-yesno div {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
 }
 
-.group-scale div {
-  display: grid;
-  grid-template-columns: repeat(10, minmax(0, 1fr));
-}
-
-@container (max-width: 560px) {
-  .group-scale div {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    justify-items: stretch;
-  }
-}
-
-.group-scale button,
 .group-yesno button {
   min-width: 2.4em;
   padding: 0.2em 0.55em;
@@ -3655,7 +3681,6 @@ input.bye-gone-box {
   text-shadow: none;
 }
 
-.group-scale button.is-on,
 .group-yesno button.is-on {
   background: var(--g1);
   color: var(--term-bg);

@@ -1,14 +1,20 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
-import QRCode from "qrcode";
+import Link from "next/link";
 import { SoundToggle } from "@/game/SoundToggle";
 import { sound } from "@/game/sound";
 import { buildScreenFade, buildVoid, spawnDrifter, type Drifter } from "@/game/sim";
-import { GROUP_WANTS } from "@/lib/group/apply";
+import {
+  GROUP_BOTTLENECKS,
+  GROUP_LINKS,
+  GROUP_STACK,
+  GROUP_WANTS,
+  normalizeLink,
+  type GroupLinkId,
+} from "@/lib/group/apply";
 
-const STEPS = ["name", "profession", "project", "wants", "scores", "commit"] as const;
-const WHATSAPP = "https://chat.whatsapp.com/HYwgiw0npq85QDonmFS1YR";
+const STEPS = ["name", "profession", "project", "stack", "wants", "bottleneck", "commit"] as const;
 type Step = (typeof STEPS)[number] | "done";
 
 type Answers = {
@@ -16,14 +22,19 @@ type Answers = {
   email: string;
   workplace: string;
   role: string;
+  city: string;
+  country: string;
   workingOn: string;
-  moveForward: string;
+  linkedin: string;
+  x: string;
+  github: string;
+  project: string;
+  stack: string[];
   wants: string[];
   wantsNote: string;
-  agentic: number | null;
-  marketing: number | null;
+  bottleneck: string | null;
+  bottleneckNote: string;
   feedback: boolean | null;
-  guestPost: boolean | null;
 };
 
 const EMPTY: Answers = {
@@ -31,15 +42,23 @@ const EMPTY: Answers = {
   email: "",
   workplace: "",
   role: "",
+  city: "",
+  country: "",
   workingOn: "",
-  moveForward: "",
+  linkedin: "",
+  x: "",
+  github: "",
+  project: "",
+  stack: [],
   wants: [],
   wantsNote: "",
-  agentic: null,
-  marketing: null,
+  bottleneck: null,
+  bottleneckNote: "",
   feedback: null,
-  guestPost: null,
 };
+
+const PRIVACY =
+  "We use your email and details only to review this application and send the invite if it's a fit. WhatsApp groups show members' phone numbers.";
 
 /** The shout from 300, through "Spartans, what is your profession?" Played inside the box. */
 const CLIP = "/video/profession.mp4?v=2";
@@ -55,7 +74,7 @@ export function GroupForm() {
 
   const index = step === "done" ? STEPS.length : STEPS.indexOf(step);
 
-function finishClip() {
+  function finishClip() {
     setClip(false);
     setStep("profession");
     setGlitch(true);
@@ -76,16 +95,26 @@ function finishClip() {
     if (step === "profession") {
       if (!answers.workplace.trim()) return "Say where you work.";
       if (!answers.role.trim()) return "Say your title.";
+      if (!answers.city.trim()) return "Say which city you're in.";
+      if (!answers.country.trim()) return "Say which country you're in.";
     }
-    if (step === "project" && answers.workingOn.trim().length < 20) return "Give it a few sentences.";
+    if (step === "project") {
+      if (answers.workingOn.trim().length < 20) return "Give it a few sentences.";
+      let any = false;
+      for (const item of GROUP_LINKS) {
+        const normalized = normalizeLink(answers[item.id]);
+        if (normalized === null) return `Check the ${item.label} link.`;
+        if (normalized) any = true;
+      }
+      if (!any) return "Add at least one link.";
+    }
+    if (step === "stack" && answers.stack.length === 0) return "Pick at least one.";
     if (step === "wants" && answers.wants.length === 0) return "Pick at least one.";
-    if (step === "scores") {
-      if (answers.agentic === null) return "Pick a number for the agentic era.";
-      if (answers.marketing === null) return "Pick a number for getting work in front of people.";
-    }
-    if (step === "commit") {
-      if (answers.feedback === null) return "Pick yes or no.";
-      if (answers.guestPost === null) return "Pick yes or no.";
+    if (step === "bottleneck" && !answers.bottleneck) return "Pick the one that fits best.";
+    if (step === "commit" && answers.feedback !== true) {
+      return answers.feedback === false
+        ? "We need a yes on this before we can review the application."
+        : "Pick yes or no.";
     }
     return null;
   }
@@ -96,6 +125,31 @@ function finishClip() {
       then();
       window.setTimeout(() => setGlitch(false), 280);
     }, 160);
+  }
+
+  function payload() {
+    return {
+      name: answers.name,
+      email: answers.email,
+      workplace: answers.workplace,
+      role: answers.role,
+      city: answers.city,
+      country: answers.country,
+      workingOn: answers.workingOn,
+      links: {
+        linkedin: answers.linkedin,
+        x: answers.x,
+        github: answers.github,
+        project: answers.project,
+      },
+      stack: answers.stack,
+      wants: answers.wants,
+      wantsNote: answers.wantsNote,
+      bottleneck: answers.bottleneck,
+      bottleneckNote: answers.bottleneckNote,
+      feedback: answers.feedback,
+      hp_field: hp,
+    };
   }
 
   async function next(event?: FormEvent) {
@@ -126,7 +180,7 @@ function finishClip() {
       const response = await fetch("/api/group", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ ...answers, hp_field: hp }),
+        body: JSON.stringify(payload()),
       });
       const body = (await response.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
       if (!response.ok || !body?.ok) {
@@ -159,6 +213,12 @@ function finishClip() {
     set(key, value);
   }
 
+  function toggle(key: "stack" | "wants", id: string) {
+    const on = answers[key].includes(id);
+    sound.play(on ? "uncheck" : "check");
+    set(key, on ? answers[key].filter((item) => item !== id) : [...answers[key], id]);
+  }
+
   return (
     <main className={`group-screen${glitch ? " is-glitching" : ""}`}>
       <VoidField />
@@ -174,10 +234,14 @@ function finishClip() {
 
         {step === "name" && (
           <>
-            <h1 className="group-title">You're expected, Cadet!</h1>
-            <p className="group-line">Earth developers, the agentic era is already out here. Come aboard. Finish this transmission and the group link is on the last screen.</p>
+            <h1 className="group-title">You&apos;re expected, Cadet!</h1>
+            <p className="group-line">
+              Earth developers, the agentic era is already out here. This is an application to join the curated WhatsApp
+              community. We read every one.
+            </p>
             <Field label="Name" value={answers.name} onChange={(value) => typed("name", value)} autoFocus />
             <Field label="Email" type="email" value={answers.email} onChange={(value) => typed("email", value)} />
+            <p className="group-privacy">{PRIVACY}</p>
           </>
         )}
 
@@ -187,6 +251,11 @@ function finishClip() {
             <p className="group-line">Where you work, and what you do there. Independent is fine.</p>
             <Field label="Where do you work?" value={answers.workplace} onChange={(value) => typed("workplace", value)} autoFocus placeholder="Company, or independent" />
             <Field label="What's your title?" value={answers.role} onChange={(value) => typed("role", value)} placeholder="Engineer, founder, designer…" />
+            <p className="group-line">Where you&apos;re based (helps us point conference tickets your way when the moment arrives).</p>
+            <div className="group-pair">
+              <Field label="City" value={answers.city} onChange={(value) => typed("city", value)} autoComplete="address-level2" />
+              <Field label="Country" value={answers.country} onChange={(value) => typed("country", value)} autoComplete="country-name" />
+            </div>
           </>
         )}
 
@@ -195,13 +264,35 @@ function finishClip() {
             <h1 className="group-title">What are you working on?</h1>
             <p className="group-line">A few sentences. What it is, where it stands, and what you want to move forward.</p>
             <textarea
-              className="group-area"
+              className="group-area group-area-project"
               value={answers.workingOn}
               autoFocus
-              rows={8}
+              rows={5}
               placeholder="I'm building… It's at… I want to…"
               onChange={(event) => typed("workingOn", event.target.value)}
             />
+            <p className="group-line group-line-follow">Where we can find you. At least one link. The more the merrier.</p>
+            <div className="group-links">
+              {GROUP_LINKS.map((item) => (
+                <Field
+                  key={item.id}
+                  label={item.label}
+                  value={answers[item.id]}
+                  onChange={(value) => typed(item.id as GroupLinkId, value)}
+                  placeholder={item.placeholder}
+                />
+              ))}
+            </div>
+          </>
+        )}
+
+        {step === "stack" && (
+          <>
+            <h1 className="group-title">What do you mostly build with?</h1>
+            <p className="group-line">
+              Stack matters less than it used to. Shipping with agents matters more. Tap whatever fits.
+            </p>
+            <Picks items={GROUP_STACK} selected={answers.stack} chips onToggle={(id) => toggle("stack", id)} />
           </>
         )}
 
@@ -209,34 +300,13 @@ function finishClip() {
           <>
             <h1 className="group-title">What do you want from the group?</h1>
             <p className="group-line">Pick any that fit. The box under them is optional.</p>
-            <div className="group-picks">
-              {GROUP_WANTS.map((item) => {
-                const on = answers.wants.includes(item.id);
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    className={on ? "is-on" : ""}
-                    aria-pressed={on}
-                    onClick={() => {
-                      sound.play(on ? "uncheck" : "check");
-                      set(
-                        "wants",
-                        on ? answers.wants.filter((id) => id !== item.id) : [...answers.wants, item.id],
-                      );
-                    }}
-                  >
-                    {item.label}
-                  </button>
-                );
-              })}
-            </div>
+            <Picks items={GROUP_WANTS} selected={answers.wants} grid onToggle={(id) => toggle("wants", id)} />
             <label className="group-field">
               <span>Anything else?</span>
               <textarea
                 className="group-area group-area-short"
                 value={answers.wantsNote}
-                rows={3}
+                rows={2}
                 placeholder="Optional"
                 onChange={(event) => typed("wantsNote", event.target.value)}
               />
@@ -244,48 +314,45 @@ function finishClip() {
           </>
         )}
 
-        {step === "scores" && (
+        {step === "bottleneck" && (
           <>
-            <h1 className="group-title">Where do you stand?</h1>
-            <Scale
-              label="How prepared do you feel for the agentic era?"
-              value={answers.agentic}
-              onChange={(value) => {
-                sound.play("tick");
-                set("agentic", value);
+            <h1 className="group-title">What&apos;s your biggest bottleneck right now?</h1>
+            <p className="group-line">Pick the one that fits best. The note is optional.</p>
+            <Picks
+              items={GROUP_BOTTLENECKS}
+              selected={answers.bottleneck ? [answers.bottleneck] : []}
+              chips
+              onToggle={(id) => {
+                sound.play(answers.bottleneck === id ? "uncheck" : "check");
+                set("bottleneck", answers.bottleneck === id ? null : id);
               }}
             />
-            <Scale
-              label="How prepared do you feel to get your work in front of other people?"
-              value={answers.marketing}
-              onChange={(value) => {
-                sound.play("tick");
-                set("marketing", value);
-              }}
-            />
+            <label className="group-field">
+              <span>Anything to add?</span>
+              <textarea
+                className="group-area group-area-short"
+                value={answers.bottleneckNote}
+                rows={2}
+                placeholder="Optional"
+                onChange={(event) => typed("bottleneckNote", event.target.value)}
+              />
+            </label>
           </>
         )}
 
         {step === "commit" && (
           <>
             <h1 className="group-title">One commitment</h1>
-            <p className="group-line">Either answer still gets the invite. This is you saying it out loud.</p>
+            <p className="group-line">This is you saying it out loud.</p>
             <YesNo
-              label="Will you give feedback to other developers in the group?"
+              label="Will you show up, introduce yourself, and give honest feedback to others?"
               value={answers.feedback}
               onChange={(value) => {
                 sound.play(value ? "check" : "uncheck");
                 set("feedback", value);
               }}
             />
-            <YesNo
-              label="Will you write guest posts, in your own voice, not with AI?"
-              value={answers.guestPost}
-              onChange={(value) => {
-                sound.play(value ? "check" : "uncheck");
-                set("guestPost", value);
-              }}
-            />
+            <p className="group-privacy">{PRIVACY}</p>
           </>
         )}
 
@@ -297,9 +364,16 @@ function finishClip() {
           </p>
         )}
 
-        <label className="term-hp">
+        <label className="term-hp" aria-hidden="true">
           Company website
-          <input value={hp} onChange={(event) => setHp(event.target.value)} tabIndex={-1} autoComplete="off" />
+          <input
+            name="hp_field"
+            value={hp}
+            onChange={(event) => setHp(event.target.value)}
+            tabIndex={-1}
+            autoComplete="off"
+            aria-hidden="true"
+          />
         </label>
 
         {step !== "done" && !clip && (
@@ -350,24 +424,16 @@ function Clip({ onDone }: { onDone: () => void }) {
 }
 
 function Done() {
-  const [src, setSrc] = useState("");
-  useEffect(() => {
-    QRCode.toDataURL(WHATSAPP, { margin: 1, width: 440, color: { dark: "#010803", light: "#ffffff" } }).then(setSrc);
-  }, []);
   return (
     <>
-      <h1 className="group-title">You're in.</h1>
-      <p className="group-line">Scan this, or tap the link, to join the group.</p>
-      {src && <img className="group-qr" src={src} alt="WhatsApp group QR code" />}
+      <h1 className="group-title">Transmission received.</h1>
       <p className="group-line">
-        <a className="group-join" href={WHATSAPP}>
-          Open the WhatsApp group
-        </a>
+        We review applications by hand. If it&apos;s a fit, we&apos;ll send the WhatsApp invite to the email you gave us.
       </p>
       <div className="group-actions">
-        <a className="term-send" href="/">
+        <Link className="term-send" href="/">
           Exit
-        </a>
+        </Link>
       </div>
     </>
   );
@@ -440,6 +506,7 @@ function Field({
   type = "text",
   autoFocus,
   placeholder,
+  autoComplete,
 }: {
   label: string;
   value: string;
@@ -447,27 +514,47 @@ function Field({
   type?: string;
   autoFocus?: boolean;
   placeholder?: string;
+  autoComplete?: string;
 }) {
   return (
     <label className="term-input group-field">
       <span>{label}</span>
-      <input type={type} value={value} placeholder={placeholder} autoFocus={autoFocus} onChange={(event) => onChange(event.target.value)} />
+      <input
+        type={type}
+        value={value}
+        placeholder={placeholder}
+        autoFocus={autoFocus}
+        autoComplete={autoComplete}
+        onChange={(event) => onChange(event.target.value)}
+      />
     </label>
   );
 }
 
-function Scale({ label, value, onChange }: { label: string; value: number | null; onChange: (value: number) => void }) {
+function Picks({
+  items,
+  selected,
+  chips,
+  grid,
+  onToggle,
+}: {
+  items: readonly { id: string; label: string }[];
+  selected: string[];
+  chips?: boolean;
+  grid?: boolean;
+  onToggle: (id: string) => void;
+}) {
   return (
-    <fieldset className="group-scale">
-      <legend>{label}</legend>
-      <div>
-        {Array.from({ length: 10 }, (_, n) => n + 1).map((n) => (
-          <button key={n} type="button" className={value === n ? "is-on" : ""} aria-pressed={value === n} onClick={() => onChange(n)}>
-            {n}
+    <div className={`group-picks${chips ? " is-chips" : ""}${grid ? " is-grid" : ""}`}>
+      {items.map((item) => {
+        const on = selected.includes(item.id);
+        return (
+          <button key={item.id} type="button" className={on ? "is-on" : ""} aria-pressed={on} onClick={() => onToggle(item.id)}>
+            {item.label}
           </button>
-        ))}
-      </div>
-    </fieldset>
+        );
+      })}
+    </div>
   );
 }
 

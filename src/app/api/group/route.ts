@@ -17,7 +17,7 @@ export async function POST(request: Request) {
     return Response.json({ ok: false, error: "Slow down a moment and try again." }, { status: 429 });
   }
 
-  const raw = await readCappedBody(request, 8000);
+  const raw = await readCappedBody(request, 12_000);
   if (raw === "too-large") {
     return Response.json({ ok: false, error: "That request is too large." }, { status: 413 });
   }

@@ -1,29 +1,48 @@
-import { GROUP_WANTS, type GroupApplication } from "@/lib/group/apply";
+import {
+  GROUP_BOTTLENECKS,
+  GROUP_LINKS,
+  GROUP_STACK,
+  GROUP_WANTS,
+  type GroupApplication,
+} from "@/lib/group/apply";
 import { providerRequest } from "@/lib/subscribe/http";
 
-function label(id: string): string {
-  return GROUP_WANTS.find((item) => item.id === id)?.label ?? id;
+function label(list: readonly { id: string; label: string }[], id: string): string {
+  return list.find((item) => item.id === id)?.label ?? id;
 }
 
-/** Plain letter Luke and Kuro can read in an inbox. */
+function linesFor(list: readonly { id: string; label: string }[], ids: string[]): string {
+  return ids.map((id) => label(list, id)).join("\n");
+}
+
+/** Plain letter Luke and Fran can read in an inbox. */
 export function groupLetter(app: GroupApplication): { subject: string; text: string } {
+  const links = GROUP_LINKS.filter((item) => app.links[item.id]).map((item) => `${item.label}: ${app.links[item.id]}`);
   return {
-    subject: `Group signup: ${app.name}`,
+    subject: `Group application: ${app.name}`,
     text: [
       `${app.name} <${app.email}>`,
       `${app.role} at ${app.workplace}`,
+      `${app.city}, ${app.country}`,
+      "",
+      "Links",
+      ...links,
       "",
       "Working on",
       app.workingOn,
       "",
+      "Builds with",
+      linesFor(GROUP_STACK, app.stack),
+      "",
       "Wants from the group",
-      app.wants.map(label).join("\n"),
+      linesFor(GROUP_WANTS, app.wants),
       app.wantsNote ? `\n${app.wantsNote}` : "",
       "",
-      `Agentic era: ${app.agentic}/10`,
-      `Getting work in front of people: ${app.marketing}/10`,
-      `Will give feedback: ${app.feedback ? "yes" : "no"}`,
-      `Will write guest posts: ${app.guestPost ? "yes" : "no"}`,
+      "Biggest bottleneck",
+      label(GROUP_BOTTLENECKS, app.bottleneck),
+      app.bottleneckNote ? `\n${app.bottleneckNote}` : "",
+      "",
+      `Will show up, introduce themselves, and give honest feedback: ${app.feedback ? "yes" : "no"}`,
     ]
       .filter((line) => line !== "")
       .join("\n"),
