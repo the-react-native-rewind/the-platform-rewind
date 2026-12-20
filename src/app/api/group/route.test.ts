@@ -15,10 +15,8 @@ const valid = {
   city: "Berlin",
   country: "Germany",
   workingOn: "A small app",
-  links: { linkedin: "linkedin.com/in/ada", x: "", github: "https://github.com/ada", project: "" },
-  primaryPlatform: "react-native",
+  primaryPlatforms: ["react-native"],
   codingAgents: ["claude-code", "cursor"],
-  mobileStack: ["eas-update", "revenuecat"],
   wants: ["feedback", "people", "events"],
   wantsNote: "",
   bottlenecks: ["marketing", "feedback"],
@@ -69,11 +67,13 @@ describe("POST /api/group", () => {
   });
 
   it("returns an error, not ok, when Resend fails", async () => {
-    fetchMock.mockResolvedValue(new Response("nope", { status: 500 }));
+    fetchMock.mockResolvedValue(new Response("upstream-secret-detail", { status: 500 }));
     const { POST } = await import("./route");
     const res = await POST(post(valid));
     expect(res.status).toBe(502);
-    expect(await res.json()).toMatchObject({ ok: false });
+    const text = await res.text();
+    expect(JSON.parse(text)).toMatchObject({ ok: false });
+    expect(text).not.toContain("upstream-secret-detail");
   });
 
   it("returns an error when the fetch throws", async () => {
@@ -85,6 +85,14 @@ describe("POST /api/group", () => {
 
   it("returns 503 when mail is not configured", async () => {
     vi.stubEnv("RESEND_API_KEY", "");
+    const { POST } = await import("./route");
+    const res = await POST(post(valid));
+    expect(res.status).toBe(503);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("returns 503 when CONFIRM_FROM is empty", async () => {
+    vi.stubEnv("CONFIRM_FROM", "");
     const { POST } = await import("./route");
     const res = await POST(post(valid));
     expect(res.status).toBe(503);
