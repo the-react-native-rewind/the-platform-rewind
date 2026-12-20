@@ -8,16 +8,11 @@ import { buildScreenFade, buildVoid, spawnDrifter, type Drifter } from "@/game/s
 import {
   GROUP_AGENTS,
   GROUP_BOTTLENECKS,
-  GROUP_LINKS,
-  GROUP_MOBILE_STACK,
   GROUP_PLATFORMS,
   GROUP_WANTS,
   MAX_BOTTLENECKS,
   MAX_CODING_AGENTS,
-  MOBILE_STACK_NONE,
-  isMobilePlatform,
-  normalizeLink,
-  type GroupLinkId,
+  MAX_PRIMARY_PLATFORMS,
 } from "@/lib/group/apply";
 
 const STEPS = ["name", "profession", "project", "stack", "wants", "bottleneck", "commit"] as const;
@@ -31,13 +26,8 @@ type Answers = {
   city: string;
   country: string;
   workingOn: string;
-  linkedin: string;
-  x: string;
-  github: string;
-  project: string;
-  primaryPlatform: string | null;
+  primaryPlatforms: string[];
   codingAgents: string[];
-  mobileStack: string[];
   wants: string[];
   wantsNote: string;
   bottlenecks: string[];
@@ -53,13 +43,8 @@ const EMPTY: Answers = {
   city: "",
   country: "",
   workingOn: "",
-  linkedin: "",
-  x: "",
-  github: "",
-  project: "",
-  primaryPlatform: null,
+  primaryPlatforms: [],
   codingAgents: [],
-  mobileStack: [],
   wants: [],
   wantsNote: "",
   bottlenecks: [],
@@ -110,16 +95,9 @@ export function GroupForm() {
     }
     if (step === "project") {
       if (answers.workingOn.trim().length < 20) return "Give it a few sentences.";
-      let any = false;
-      for (const item of GROUP_LINKS) {
-        const normalized = normalizeLink(answers[item.id]);
-        if (normalized === null) return `Check the ${item.label} link.`;
-        if (normalized) any = true;
-      }
-      if (!any) return "Add at least one link.";
     }
     if (step === "stack") {
-      if (!answers.primaryPlatform) return "Pick a primary platform.";
+      if (answers.primaryPlatforms.length === 0) return "Pick at least one primary platform.";
       if (answers.codingAgents.length === 0) return "Pick at least one coding agent.";
     }
     if (step === "wants" && answers.wants.length === 0) return "Pick at least one.";
@@ -149,15 +127,8 @@ export function GroupForm() {
       city: answers.city,
       country: answers.country,
       workingOn: answers.workingOn,
-      links: {
-        linkedin: answers.linkedin,
-        x: answers.x,
-        github: answers.github,
-        project: answers.project,
-      },
-      primaryPlatform: answers.primaryPlatform,
+      primaryPlatforms: answers.primaryPlatforms,
       codingAgents: answers.codingAgents,
-      mobileStack: isMobilePlatform(answers.primaryPlatform) ? answers.mobileStack : [],
       wants: answers.wants,
       wantsNote: answers.wantsNote,
       bottlenecks: answers.bottlenecks,
@@ -234,7 +205,7 @@ export function GroupForm() {
     set(key, on ? answers[key].filter((item) => item !== id) : [...answers[key], id]);
   }
 
-  function toggleCapped(key: "codingAgents" | "bottlenecks", id: string, max: number) {
+  function toggleCapped(key: "primaryPlatforms" | "codingAgents" | "bottlenecks", id: string, max: number) {
     const current = answers[key];
     const on = current.includes(id);
     if (on) {
@@ -248,32 +219,6 @@ export function GroupForm() {
     }
     sound.play("check");
     set(key, [...current, id]);
-  }
-
-  function pickPlatform(id: string) {
-    const next = answers.primaryPlatform === id ? null : id;
-    sound.play(next ? "check" : "uncheck");
-    setAnswers((current) => ({
-      ...current,
-      primaryPlatform: next,
-      mobileStack: isMobilePlatform(next) ? current.mobileStack : [],
-    }));
-    setError(null);
-  }
-
-  function toggleMobile(id: string) {
-    const current = answers.mobileStack;
-    const on = current.includes(id);
-    sound.play(on ? "uncheck" : "check");
-    if (on) {
-      set("mobileStack", current.filter((item) => item !== id));
-      return;
-    }
-    if (id === MOBILE_STACK_NONE) {
-      set("mobileStack", [MOBILE_STACK_NONE]);
-      return;
-    }
-    set("mobileStack", [...current.filter((item) => item !== MOBILE_STACK_NONE), id]);
   }
 
   return (
@@ -328,18 +273,6 @@ export function GroupForm() {
               placeholder="I'm building… It's at… I want to…"
               onChange={(event) => typed("workingOn", event.target.value)}
             />
-            <p className="group-line group-line-follow">Where we can find you. At least one link. The more the merrier.</p>
-            <div className="group-links">
-              {GROUP_LINKS.map((item) => (
-                <Field
-                  key={item.id}
-                  label={item.label}
-                  value={answers[item.id]}
-                  onChange={(value) => typed(item.id as GroupLinkId, value)}
-                  placeholder={item.placeholder}
-                />
-              ))}
-            </div>
           </>
         )}
 
@@ -349,12 +282,16 @@ export function GroupForm() {
             <p className="group-line">Primary platform, then the agents you ship with.</p>
             <div className="group-stack">
               <section className="group-stack-section">
-                <p className="group-stack-label">Primary platform</p>
+                <div className="group-stack-head">
+                  <p className="group-stack-label">Primary platform</p>
+                  <p className="group-hint">Pick up to 2</p>
+                </div>
                 <Picks
                   items={GROUP_PLATFORMS}
-                  selected={answers.primaryPlatform ? [answers.primaryPlatform] : []}
+                  selected={answers.primaryPlatforms}
                   chips
-                  onToggle={pickPlatform}
+                  disabled={(id) => !answers.primaryPlatforms.includes(id) && answers.primaryPlatforms.length >= MAX_PRIMARY_PLATFORMS}
+                  onToggle={(id) => toggleCapped("primaryPlatforms", id, MAX_PRIMARY_PLATFORMS)}
                 />
               </section>
               <section className="group-stack-section">
@@ -370,12 +307,6 @@ export function GroupForm() {
                   onToggle={(id) => toggleCapped("codingAgents", id, MAX_CODING_AGENTS)}
                 />
               </section>
-              {isMobilePlatform(answers.primaryPlatform) && (
-                <section className="group-stack-section">
-                  <p className="group-stack-label">Mobile stack you ship with</p>
-                  <Picks items={GROUP_MOBILE_STACK} selected={answers.mobileStack} chips onToggle={toggleMobile} />
-                </section>
-              )}
             </div>
           </>
         )}

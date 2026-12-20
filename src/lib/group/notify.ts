@@ -1,11 +1,8 @@
 import {
   GROUP_AGENTS,
   GROUP_BOTTLENECKS,
-  GROUP_LINKS,
-  GROUP_MOBILE_STACK,
   GROUP_PLATFORMS,
   GROUP_WANTS,
-  isMobilePlatform,
   type GroupApplication,
 } from "@/lib/group/apply";
 import { providerRequest } from "@/lib/subscribe/http";
@@ -20,8 +17,6 @@ function linesFor(list: readonly { id: string; label: string }[], ids: string[])
 
 /** Plain letter Luke and Fran can read in an inbox. */
 export function groupLetter(app: GroupApplication): { subject: string; text: string } {
-  const links = GROUP_LINKS.filter((item) => app.links[item.id]).map((item) => `${item.label}: ${app.links[item.id]}`);
-  const mobile = isMobilePlatform(app.primaryPlatform);
   return {
     subject: `Group application: ${app.name}`,
     text: [
@@ -29,20 +24,14 @@ export function groupLetter(app: GroupApplication): { subject: string; text: str
       `${app.role} at ${app.workplace}`,
       `${app.city}, ${app.country}`,
       "",
-      "Links",
-      ...links,
-      "",
       "Working on",
       app.workingOn,
       "",
-      "Primary platform",
-      label(GROUP_PLATFORMS, app.primaryPlatform),
+      "Primary platforms",
+      linesFor(GROUP_PLATFORMS, app.primaryPlatforms),
       "",
       "Coding agents",
       linesFor(GROUP_AGENTS, app.codingAgents),
-      ...(mobile
-        ? ["", "Mobile stack", app.mobileStack.length ? linesFor(GROUP_MOBILE_STACK, app.mobileStack) : "None selected"]
-        : []),
       "",
       "Wants from the group",
       linesFor(GROUP_WANTS, app.wants),

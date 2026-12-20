@@ -10,15 +10,8 @@ const app: GroupApplication = {
   city: "Berlin",
   country: "Germany",
   workingOn: "A small app",
-  links: {
-    linkedin: "https://linkedin.com/in/ada",
-    x: "",
-    github: "https://github.com/ada",
-    project: "",
-  },
-  primaryPlatform: "react-native",
+  primaryPlatforms: ["react-native", "web"],
   codingAgents: ["claude-code", "cursor"],
-  mobileStack: ["eas-update", "revenuecat"],
   wants: ["feedback", "people", "events"],
   wantsNote: "A reading group",
   bottlenecks: ["marketing", "feedback"],
@@ -32,14 +25,17 @@ describe("group notify", () => {
     expect(letter.subject).toBe("Group application: Ada");
     expect(letter.text).toContain("Ada <ada@example.com>");
     expect(letter.text).toContain("Berlin, Germany");
-    expect(letter.text).toContain("LinkedIn: https://linkedin.com/in/ada");
-    expect(letter.text).toContain("GitHub: https://github.com/ada");
-    expect(letter.text).not.toContain("X:");
+    expect(letter.text).not.toContain("Links");
+    expect(letter.text).not.toContain("LinkedIn");
+    expect(letter.text).not.toContain("GitHub");
+    expect(letter.text).toContain("Primary platforms");
     expect(letter.text).toContain("React Native / Expo");
+    expect(letter.text).toContain("Web / SaaS");
     expect(letter.text).toContain("Claude Code");
     expect(letter.text).toContain("Cursor");
-    expect(letter.text).toContain("EAS Update");
-    expect(letter.text).toContain("RevenueCat");
+    expect(letter.text).not.toContain("Mobile stack");
+    expect(letter.text).not.toContain("EAS Update");
+    expect(letter.text).not.toContain("RevenueCat");
     expect(letter.text).toContain("Feedback on what I'm building");
     expect(letter.text).toContain("Conference tickets and events");
     expect(letter.text).toContain("A reading group");
@@ -51,9 +47,12 @@ describe("group notify", () => {
     expect(notifyRecipients({} as unknown as NodeJS.ProcessEnv)).toEqual(["luke@thereactnativerewind.com", "fran@thereactnativerewind.com"]);
   });
 
-  it("omits the mobile stack section for non-mobile platforms", () => {
-    const letter = groupLetter({ ...app, primaryPlatform: "web", mobileStack: [] });
-    expect(letter.text).toContain("Web / SaaS");
+  it("lists games and the unsure platform option in the letter", () => {
+    const letter = groupLetter({ ...app, primaryPlatforms: ["games", "other"], codingAgents: ["other"] });
+    expect(letter.text).toContain("Games / Unity");
+    expect(letter.text).toContain("Other / Not sure yet");
+    expect(letter.text).toContain("Other / None yet");
+    expect(letter.text).toContain("Coding agents");
     expect(letter.text).not.toContain("Mobile stack");
     expect(letter.text).not.toContain("EAS Update");
   });
