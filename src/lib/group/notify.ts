@@ -1,8 +1,11 @@
 import {
+  GROUP_AGENTS,
   GROUP_BOTTLENECKS,
   GROUP_LINKS,
-  GROUP_STACK,
+  GROUP_MOBILE_STACK,
+  GROUP_PLATFORMS,
   GROUP_WANTS,
+  isMobilePlatform,
   type GroupApplication,
 } from "@/lib/group/apply";
 import { providerRequest } from "@/lib/subscribe/http";
@@ -18,6 +21,7 @@ function linesFor(list: readonly { id: string; label: string }[], ids: string[])
 /** Plain letter Luke and Fran can read in an inbox. */
 export function groupLetter(app: GroupApplication): { subject: string; text: string } {
   const links = GROUP_LINKS.filter((item) => app.links[item.id]).map((item) => `${item.label}: ${app.links[item.id]}`);
+  const mobile = isMobilePlatform(app.primaryPlatform);
   return {
     subject: `Group application: ${app.name}`,
     text: [
@@ -31,15 +35,21 @@ export function groupLetter(app: GroupApplication): { subject: string; text: str
       "Working on",
       app.workingOn,
       "",
-      "Builds with",
-      linesFor(GROUP_STACK, app.stack),
+      "Primary platform",
+      label(GROUP_PLATFORMS, app.primaryPlatform),
+      "",
+      "Coding agents",
+      linesFor(GROUP_AGENTS, app.codingAgents),
+      ...(mobile
+        ? ["", "Mobile stack", app.mobileStack.length ? linesFor(GROUP_MOBILE_STACK, app.mobileStack) : "None selected"]
+        : []),
       "",
       "Wants from the group",
       linesFor(GROUP_WANTS, app.wants),
       app.wantsNote ? `\n${app.wantsNote}` : "",
       "",
-      "Biggest bottleneck",
-      label(GROUP_BOTTLENECKS, app.bottleneck),
+      "Bottlenecks",
+      linesFor(GROUP_BOTTLENECKS, app.bottlenecks),
       app.bottleneckNote ? `\n${app.bottleneckNote}` : "",
       "",
       `Will show up, introduce themselves, and give honest feedback: ${app.feedback ? "yes" : "no"}`,

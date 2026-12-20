@@ -16,32 +16,56 @@ export const GROUP_LINKS = [
   { id: "project", label: "Project URL", placeholder: "your-project.com" },
 ] as const;
 
-export const GROUP_STACK = [
-  { id: "mobile", label: "React Native / Mobile" },
-  { id: "web", label: "Web / Full-stack" },
-  { id: "ai", label: "AI / Agents" },
-  { id: "indie", label: "Indie / Founder" },
-  { id: "design", label: "Design / Product" },
+export const GROUP_PLATFORMS = [
+  { id: "react-native", label: "React Native / Expo" },
+  { id: "native", label: "Native iOS / Android" },
+  { id: "web", label: "Web / SaaS" },
   { id: "backend", label: "Backend / Infra" },
+  { id: "other", label: "Other" },
+] as const;
+
+export const GROUP_AGENTS = [
+  { id: "claude-code", label: "Claude Code" },
+  { id: "cursor", label: "Cursor" },
+  { id: "codex", label: "Codex" },
+  { id: "copilot", label: "Copilot" },
+  { id: "windsurf", label: "Windsurf" },
+  { id: "other", label: "Other" },
+] as const;
+
+export const GROUP_MOBILE_STACK = [
+  { id: "eas-update", label: "EAS Update" },
+  { id: "codepush", label: "CodePush / other OTA" },
+  { id: "ci", label: "Bitrise / Codemagic" },
+  { id: "revenuecat", label: "RevenueCat" },
+  { id: "none", label: "None of these yet" },
 ] as const;
 
 export const GROUP_BOTTLENECKS = [
-  { id: "shipping", label: "Shipping consistently" },
-  { id: "time", label: "Finding the hours" },
-  { id: "seen", label: "Getting the work seen" },
-  { id: "next", label: "Knowing what to build next" },
-  { id: "agents", label: "Working well with agents" },
-  { id: "feedback", label: "Getting honest feedback" },
-  { id: "income", label: "Turning it into income" },
+  { id: "ideation", label: "Ideation" },
+  { id: "building", label: "Building & shipping" },
+  { id: "agents", label: "Working with agents" },
+  { id: "marketing", label: "Marketing & distribution" },
+  { id: "networking", label: "Networking" },
+  { id: "feedback", label: "Honest feedback" },
+  { id: "monetization", label: "Monetization" },
   { id: "other", label: "Something else" },
 ] as const;
 
+export const MAX_CODING_AGENTS = 2;
+export const MAX_BOTTLENECKS = 3;
+export const MOBILE_STACK_NONE = "none";
+
 const WANT_IDS = new Set<string>(GROUP_WANTS.map((item) => item.id));
-const STACK_IDS = new Set<string>(GROUP_STACK.map((item) => item.id));
+const PLATFORM_IDS = new Set<string>(GROUP_PLATFORMS.map((item) => item.id));
+const AGENT_IDS = new Set<string>(GROUP_AGENTS.map((item) => item.id));
+const MOBILE_STACK_IDS = new Set<string>(GROUP_MOBILE_STACK.map((item) => item.id));
 const BOTTLENECK_IDS = new Set<string>(GROUP_BOTTLENECKS.map((item) => item.id));
+const MOBILE_PLATFORM_IDS = new Set(["react-native", "native"]);
 
 export type GroupLinkId = (typeof GROUP_LINKS)[number]["id"];
 export type GroupLinks = Record<GroupLinkId, string>;
+export type GroupPlatformId = (typeof GROUP_PLATFORMS)[number]["id"];
 
 export type GroupApplication = {
   name: string;
@@ -52,10 +76,12 @@ export type GroupApplication = {
   country: string;
   workingOn: string;
   links: GroupLinks;
-  stack: string[];
+  primaryPlatform: GroupPlatformId;
+  codingAgents: string[];
+  mobileStack: string[];
   wants: string[];
   wantsNote: string;
-  bottleneck: string;
+  bottlenecks: string[];
   bottleneckNote: string;
   feedback: boolean;
 };
@@ -65,6 +91,10 @@ const PLACE = 80;
 const PARAGRAPH = 1200;
 const NOTE = 400;
 const LINK = 300;
+
+export function isMobilePlatform(id: string | null | undefined): boolean {
+  return typeof id === "string" && MOBILE_PLATFORM_IDS.has(id);
+}
 
 function text(value: unknown, max = TEXT): string | null {
   if (typeof value !== "string") return null;
@@ -88,8 +118,18 @@ function optionalParagraph(value: unknown, max = PARAGRAPH): string | null {
   return trimmed;
 }
 
-function picks(value: unknown, allowed: Set<string>): string[] | null {
+function picks(value: unknown, allowed: Set<string>, max?: number): string[] | null {
   if (!Array.isArray(value) || value.length === 0) return null;
+  if (max !== undefined && value.length > max) return null;
+  const picked = value.filter((item): item is string => typeof item === "string" && allowed.has(item));
+  if (picked.length !== value.length || new Set(picked).size !== picked.length) return null;
+  return picked;
+}
+
+function optionalPicks(value: unknown, allowed: Set<string>): string[] | null {
+  if (value == null) return [];
+  if (!Array.isArray(value)) return null;
+  if (value.length === 0) return [];
   const picked = value.filter((item): item is string => typeof item === "string" && allowed.has(item));
   if (picked.length !== value.length || new Set(picked).size !== picked.length) return null;
   return picked;
@@ -140,6 +180,20 @@ function parseLinks(value: unknown): GroupLinks | string {
   return links;
 }
 
+function parseMobileStack(value: unknown, platform: string): string[] | string {
+  if (!isMobilePlatform(platform)) {
+    if (value == null) return [];
+    if (Array.isArray(value) && value.length === 0) return [];
+    return "Mobile stack only applies to mobile platforms.";
+  }
+  const stack = optionalPicks(value, MOBILE_STACK_IDS);
+  if (stack === null) return "Check the mobile stack picks.";
+  if (stack.includes(MOBILE_STACK_NONE) && stack.length > 1) {
+    return "Pick a mobile stack, or none of these yet.";
+  }
+  return stack;
+}
+
 /** Parses a finished group application. Showing up is a real yes, not a courtesy checkbox. */
 export function parseGroupApplication(body: Record<string, unknown>): GroupApplication | string {
   const name = text(body.name, 80);
@@ -158,14 +212,18 @@ export function parseGroupApplication(body: Record<string, unknown>): GroupAppli
   if (!workingOn) return "Say what you're working on.";
   const links = parseLinks(body.links);
   if (typeof links === "string") return links;
-  const stack = picks(body.stack, STACK_IDS);
-  if (!stack) return "Pick at least one thing you mostly build with.";
+  const primaryPlatform = pickOne(body.primaryPlatform, PLATFORM_IDS) as GroupPlatformId | null;
+  if (!primaryPlatform) return "Pick your primary platform.";
+  const codingAgents = picks(body.codingAgents, AGENT_IDS, MAX_CODING_AGENTS);
+  if (!codingAgents) return "Pick one or two coding agents.";
+  const mobileStack = parseMobileStack(body.mobileStack, primaryPlatform);
+  if (typeof mobileStack === "string") return mobileStack;
   const wants = picks(body.wants, WANT_IDS);
   if (!wants) return "Pick at least one thing you want from the group.";
   const wantsNote = optionalParagraph(body.wantsNote);
   if (wantsNote === null) return "Keep the extra note shorter.";
-  const bottleneck = pickOne(body.bottleneck, BOTTLENECK_IDS);
-  if (!bottleneck) return "Pick your biggest bottleneck.";
+  const bottlenecks = picks(body.bottlenecks, BOTTLENECK_IDS, MAX_BOTTLENECKS);
+  if (!bottlenecks) return "Pick up to three bottlenecks.";
   const bottleneckNote = optionalParagraph(body.bottleneckNote, NOTE);
   if (bottleneckNote === null) return "Keep the bottleneck note shorter.";
   const feedback = flag(body.feedback);
@@ -180,10 +238,12 @@ export function parseGroupApplication(body: Record<string, unknown>): GroupAppli
     country,
     workingOn,
     links,
-    stack,
+    primaryPlatform,
+    codingAgents,
+    mobileStack,
     wants,
     wantsNote,
-    bottleneck,
+    bottlenecks,
     bottleneckNote,
     feedback,
   };
