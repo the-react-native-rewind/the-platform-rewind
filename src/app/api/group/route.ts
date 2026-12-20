@@ -1,5 +1,3 @@
-import { mkdir, appendFile } from "node:fs/promises";
-import path from "node:path";
 import { parseGroupApplication } from "@/lib/group/apply";
 import { saveWhatsAppApplication } from "@/lib/group/notion";
 import { redactEmail } from "@/lib/email";
@@ -7,7 +5,6 @@ import { clientKey, createRateLimiter } from "@/lib/subscribe/rateLimit";
 import { isCrossSite, readCappedBody } from "@/lib/http/request";
 
 const limiter = createRateLimiter({ windowMs: 10 * 60 * 1000, max: 8, maxKeys: 5000 });
-const FILE = path.join(process.cwd(), ".data", "group-signups.jsonl");
 
 export async function POST(request: Request) {
   if (isCrossSite(request)) {
@@ -42,8 +39,6 @@ export async function POST(request: Request) {
     return Response.json({ ok: false, error: parsed }, { status: 400 });
   }
 
-  await mkdir(path.dirname(FILE), { recursive: true });
-  await appendFile(FILE, `${JSON.stringify({ at: new Date().toISOString(), ...parsed })}\n`, "utf8");
   const notion = await saveWhatsAppApplication(parsed);
   console.info(`[platform-rewind] group form saved for ${redactEmail(parsed.email)} notion ${notion}`);
   return Response.json({ ok: true, email: parsed.email });
