@@ -1,5 +1,3 @@
-import { mkdir, appendFile } from "node:fs/promises";
-import path from "node:path";
 import { parseGroupApplication } from "@/lib/group/apply";
 import { emailGroupSignup } from "@/lib/group/notify";
 import { redactEmail } from "@/lib/email";
@@ -7,7 +5,6 @@ import { clientKey, createRateLimiter } from "@/lib/subscribe/rateLimit";
 import { isCrossSite, readCappedBody } from "@/lib/http/request";
 
 const limiter = createRateLimiter({ windowMs: 10 * 60 * 1000, max: 8, maxKeys: 5000 });
-const FILE = path.join(process.cwd(), ".data", "group-signups.jsonl");
 
 export async function POST(request: Request) {
   if (isCrossSite(request)) {
@@ -42,9 +39,15 @@ export async function POST(request: Request) {
     return Response.json({ ok: false, error: parsed }, { status: 400 });
   }
 
-  await mkdir(path.dirname(FILE), { recursive: true });
-  await appendFile(FILE, `${JSON.stringify({ at: new Date().toISOString(), ...parsed })}\n`, "utf8");
+  // No disk writes: the Vercel bundle is read-only (EROFS). The email is the record.
   const mailed = await emailGroupSignup(parsed);
-  console.info(`[platform-rewind] group form saved for ${redactEmail(parsed.email)} mail ${mailed}`);
+  console.info(`[platform-rewind] group form for ${redactEmail(parsed.email)} mail ${mailed}`);
+  if (mailed === "skipped") {
+    console.error("[platform-rewind] group form email not configured (RESEND_API_KEY / CONFIRM_FROM)");
+    return Response.json({ ok: false, error: "Applications are temporarily unavailable. Please try again later." }, { status: 503 });
+  }
+  if (mailed !== "sent") {
+    return Response.json({ ok: false, error: "We couldn't send your application. Please try again." }, { status: 502 });
+  }
   return Response.json({ ok: true, email: parsed.email });
 }
