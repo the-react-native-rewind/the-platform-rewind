@@ -1,5 +1,7 @@
 import { clientKey, createRateLimiter } from "@/lib/subscribe/rateLimit";
 import { isCrossSite, readCappedBody } from "@/lib/http/request";
+import { emailScoreAlert } from "@/lib/score/alert";
+import { redactEmail } from "@/lib/email";
 import { saveScoreLead } from "@/lib/score/notion";
 import { buildScoreResult } from "@/lib/score/result";
 import { parseScoreSubmission } from "@/lib/score/validate";
@@ -54,10 +56,23 @@ export async function POST(request: Request) {
   }
 
   const result = buildScoreResult(parsed.answers);
-  await saveScoreLead(parsed, result);
+  const notion = await saveScoreLead(parsed, result);
+  if (notion !== "saved") {
+    console.error(`[platform-rewind] score lead NOT saved for ${redactEmail(parsed.email)} notion ${notion}`);
+    let alert: string;
+    try {
+      alert = await emailScoreAlert(parsed, result, notion);
+    } catch {
+      alert = "failed";
+    }
+    if (alert !== "sent") {
+      console.error(`[platform-rewind] score lead fallback alert ${alert} for ${redactEmail(parsed.email)}`);
+    }
+  }
 
   return Response.json({
     ok: true,
     result,
+    saved: notion === "saved",
   });
 }

@@ -40,6 +40,16 @@ export async function POST(request: Request) {
   }
 
   const notion = await saveWhatsAppApplication(parsed);
-  console.info(`[platform-rewind] group form saved for ${redactEmail(parsed.email)} notion ${notion}`);
+  if (notion !== "saved") {
+    console.error(`[platform-rewind] group form NOT saved for ${redactEmail(parsed.email)} notion ${notion}`);
+  } else {
+    console.info(`[platform-rewind] group form saved for ${redactEmail(parsed.email)} notion ${notion}`);
+  }
+  if (notion === "skipped") {
+    return Response.json({ ok: false, error: "Applications are paused, try again later." }, { status: 503 });
+  }
+  if (notion === "failed") {
+    return Response.json({ ok: false, error: "Could not save your application, please try again." }, { status: 502 });
+  }
   return Response.json({ ok: true, email: parsed.email });
 }
