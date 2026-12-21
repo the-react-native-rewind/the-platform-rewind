@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { SoundToggle } from "@/game/SoundToggle";
 import { sound } from "@/game/sound";
@@ -12,6 +12,7 @@ import {
   MAX_BOTTLENECKS,
 } from "@/lib/group/apply";
 import { citySuggestions, countrySuggestions, resolveCountry } from "@/lib/group/places";
+import { captureEvent, failureReason } from "@/lib/analytics";
 import { Typeahead } from "./Typeahead";
 
 const STEPS = ["name", "profession", "based", "project", "stack", "wants", "bottleneck", "commit"] as const;
@@ -64,6 +65,9 @@ export function GroupForm() {
   const [sending, setSending] = useState(false);
   const [hp, setHp] = useState("");
   const [cities, setCities] = useState<Record<string, string[]>>({});
+  const lastViewedStep = useRef<string | null>(null);
+  const started = useRef(false);
+  const completedViewed = useRef(false);
 
   const index = step === "done" ? STEPS.length : STEPS.indexOf(step);
   const progress = step === "done" ? 100 : ((index + 1) / STEPS.length) * 100;
@@ -80,6 +84,24 @@ export function GroupForm() {
       setCities(mod.default as Record<string, string[]>);
     });
   }, [cities, step]);
+
+  useEffect(() => {
+    if (step === "done") {
+      if (completedViewed.current) return;
+      completedViewed.current = true;
+      captureEvent("join_completed");
+      return;
+    }
+    completedViewed.current = false;
+    if (lastViewedStep.current === step) return;
+    lastViewedStep.current = step;
+    const step_index = STEPS.indexOf(step) + 1;
+    captureEvent("join_step_viewed", { step, step_index });
+    if (step === "name" && !started.current) {
+      started.current = true;
+      captureEvent("join_started");
+    }
+  }, [step]);
 
   function set<K extends keyof Answers>(key: K, value: Answers[K]) {
     setAnswers((current) => ({ ...current, [key]: value }));
@@ -151,12 +173,17 @@ export function GroupForm() {
     const issues = problems();
     setErrors(issues);
     setFormError(null);
-    if (Object.keys(issues).length > 0) return;
+    const at = STEPS.indexOf(step as (typeof STEPS)[number]);
+    const step_index = at + 1;
+    if (Object.keys(issues).length > 0) {
+      captureEvent("join_validation_error", { step, step_index });
+      return;
+    }
     if (step === "based") {
       const country = resolveCountry(answers.country);
       if (country) setAnswers((current) => ({ ...current, country }));
     }
-    const at = STEPS.indexOf(step as (typeof STEPS)[number]);
+    captureEvent("join_step_completed", { step, step_index });
     if (at < STEPS.length - 1) {
       sound.play("click");
       setStep(STEPS[at + 1]!);
@@ -164,6 +191,7 @@ export function GroupForm() {
     }
     sound.play("subscribe");
     setSending(true);
+    captureEvent("join_submitted");
     try {
       const response = await fetch("/api/group", {
         method: "POST",
@@ -172,12 +200,16 @@ export function GroupForm() {
       });
       const body = (await response.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
       if (!response.ok || !body?.ok) {
+        captureEvent("join_failed", {
+          reason: response.ok ? "invalid_response" : failureReason(response.status),
+        });
         setFormError(body?.error ?? "Something went wrong. Try again.");
         setSending(false);
         return;
       }
       setStep("done");
     } catch {
+      captureEvent("join_failed", { reason: "network_error" });
       setFormError("Something went wrong. Try again.");
       setSending(false);
     }
