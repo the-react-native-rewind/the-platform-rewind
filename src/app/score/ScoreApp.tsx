@@ -1,9 +1,10 @@
 "use client";
 
 import Image from "next/image";
-import { useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { SoundToggle } from "@/game/SoundToggle";
 import { sound } from "@/game/sound";
+import { captureEvent, failureReason } from "@/lib/analytics";
 import {
   QUESTIONS,
   TURNOVER_OPTIONS,
@@ -33,6 +34,16 @@ type UtmParams = {
 };
 
 const QUESTION_IDS: QuestionId[] = ["q1", "q2", "q3", "q4", "q5", "q6"];
+const SCORE_FUNNEL_STEPS = ["q1", "q2", "q3", "q4", "q5", "q6", "turnover", "capture"] as const;
+type ScoreFunnelStep = (typeof SCORE_FUNNEL_STEPS)[number];
+
+function isScoreFunnelStep(step: Step): step is ScoreFunnelStep {
+  return (SCORE_FUNNEL_STEPS as readonly string[]).includes(step);
+}
+
+function scoreStepIndex(step: ScoreFunnelStep): number {
+  return SCORE_FUNNEL_STEPS.indexOf(step) + 1;
+}
 
 const NEWSLETTER_LOGOS = [
   { src: "/score/the-react-native-rewind.png", alt: "The React Native Rewind", width: 640, height: 349 },
@@ -85,7 +96,30 @@ export function ScoreApp() {
   const [pending, setPending] = useState(false);
   const [result, setResult] = useState<ScoreResult | null>(null);
   const advancing = useRef(false);
+  const lastViewedStep = useRef<string | null>(null);
+  const lastResultKey = useRef<string | null>(null);
   const utm = useMemo(() => readUtms(), []);
+
+  useEffect(() => {
+    if (!isScoreFunnelStep(step)) {
+      lastViewedStep.current = step;
+      return;
+    }
+    if (lastViewedStep.current === step) return;
+    lastViewedStep.current = step;
+    captureEvent("score_step_viewed", { step, step_index: scoreStepIndex(step) });
+  }, [step]);
+
+  useEffect(() => {
+    if (step !== "result" || !result) {
+      lastResultKey.current = null;
+      return;
+    }
+    const key = `${result.score}:${result.band.id}`;
+    if (lastResultKey.current === key) return;
+    lastResultKey.current = key;
+    captureEvent("score_result_viewed", { score: result.score, tier: result.band.id });
+  }, [result, step]);
 
   const questionIndex = QUESTION_IDS.indexOf(step as QuestionId);
   const question = questionIndex >= 0 ? QUESTIONS[questionIndex] : null;
@@ -119,6 +153,11 @@ export function ScoreApp() {
       [id]: value,
       ...(id === "q1" ? { q1Other: "" } : {}),
     }));
+    captureEvent("score_step_completed", {
+      step: id,
+      step_index: scoreStepIndex(id),
+      answer: value,
+    });
     window.setTimeout(() => {
       const nextIndex = QUESTION_IDS.indexOf(id) + 1;
       setStep(nextIndex >= QUESTION_IDS.length ? "turnover" : QUESTION_IDS[nextIndex]);
@@ -133,6 +172,11 @@ export function ScoreApp() {
     advancing.current = true;
     sound.play("check");
     setAnswers((current) => ({ ...current, turnover: value }));
+    captureEvent("score_step_completed", {
+      step: "turnover",
+      step_index: scoreStepIndex("turnover"),
+      answer: value,
+    });
     window.setTimeout(() => {
       setStep("capture");
       advancing.current = false;
@@ -150,6 +194,11 @@ export function ScoreApp() {
     setError("");
     setFieldErrors({});
     setAnswers((current) => ({ ...current, q1: "other", q1Other: text }));
+    captureEvent("score_step_completed", {
+      step: "q1",
+      step_index: scoreStepIndex("q1"),
+      answer: "other",
+    });
     setStep("q2");
   }
 
@@ -176,6 +225,7 @@ export function ScoreApp() {
     sound.unlock();
     setPending(true);
     setError("");
+    captureEvent("score_submitted");
     try {
       const response = await fetch("/api/score", {
         method: "POST",
@@ -193,6 +243,9 @@ export function ScoreApp() {
       });
       const data = (await response.json()) as { ok?: boolean; error?: string; result?: ScoreResult };
       if (!response.ok || !data.ok || !data.result) {
+        captureEvent("score_submit_failed", {
+          reason: response.ok ? "invalid_response" : failureReason(response.status),
+        });
         setError(data.error || "Something went wrong. Try again.");
         return;
       }
@@ -200,6 +253,7 @@ export function ScoreApp() {
       sound.play("subscribe");
       setStep("result");
     } catch {
+      captureEvent("score_submit_failed", { reason: "network_error" });
       setError("Something went wrong. Try again.");
     } finally {
       setPending(false);
@@ -299,6 +353,7 @@ export function ScoreApp() {
             onClick={() => {
               sound.unlock();
               sound.play("click");
+              captureEvent("score_started");
               setStep("q1");
             }}
           >
@@ -531,6 +586,7 @@ export function ScoreApp() {
             <a
               className="lead-cta mt-4"
               href={result.bookingUrl}
+              onClick={() => captureEvent("score_booking_clicked")}
             >
               Book a free 30-minute call
             </a>
