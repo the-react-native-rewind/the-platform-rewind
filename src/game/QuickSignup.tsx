@@ -29,7 +29,7 @@ export function QuickSignup({ onClose }: { onClose: () => void }) {
     setInvalid(problem);
     if (problem) return;
     setState({ kind: "sending" });
-    const result = await signup(email.trim(), lists, honeypot);
+    const result = await signup(email.trim(), lists, honeypot, "quick");
     if (!result.ok) {
       setState({ kind: "error", text: result.error });
       return;

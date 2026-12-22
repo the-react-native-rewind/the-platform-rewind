@@ -1,6 +1,8 @@
 import { parseGroupApplication } from "@/lib/group/apply";
 import { saveWhatsAppApplication } from "@/lib/group/notion";
 import { redactEmail } from "@/lib/email";
+import { fallbackDistinctId } from "@/lib/newsletter-confirmed";
+import { sendRawlyticsWebhook } from "@/lib/rawlytics-server";
 import { clientKey, createRateLimiter } from "@/lib/subscribe/rateLimit";
 import { isCrossSite, readCappedBody } from "@/lib/http/request";
 
@@ -50,6 +52,16 @@ export async function POST(request: Request) {
   }
   if (notion === "failed") {
     return Response.json({ ok: false, error: "Could not save your application, please try again." }, { status: 502 });
+  }
+  // /join posts here. Record join_completed only after the application is saved.
+  try {
+    await sendRawlyticsWebhook({
+      event: "join_completed",
+      path: "/join",
+      visitor_id: fallbackDistinctId(parsed.email),
+    });
+  } catch {
+    // A webhook failure must not change the join response.
   }
   return Response.json({ ok: true, email: parsed.email });
 }

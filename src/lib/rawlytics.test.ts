@@ -1,0 +1,69 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const ph = vi.hoisted(() => ({
+  __loaded: true,
+  init: vi.fn(),
+  register: vi.fn(),
+  capture: vi.fn(),
+  get_distinct_id: vi.fn(() => "ph_visitor.1"),
+}));
+
+vi.mock("posthog-js", () => ({ default: ph }));
+
+import { captureEvent } from "@/lib/analytics";
+import { pushRawlyticsEvent } from "@/lib/rawlytics";
+
+beforeEach(() => {
+  ph.capture.mockReset();
+  ph.init.mockReset();
+  ph.register.mockReset();
+  ph.__loaded = true;
+  vi.stubEnv("NEXT_PUBLIC_POSTHOG_KEY", "phc_test");
+  vi.stubGlobal("window", { dataLayer: undefined as unknown[] | undefined });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
+describe("pushRawlyticsEvent", () => {
+  it("initializes dataLayer and pushes { event, ...props }", () => {
+    pushRawlyticsEvent("join_started", { step: "name", step_index: 1 });
+    expect(window.dataLayer).toEqual([{ event: "join_started", step: "name", step_index: 1 }]);
+  });
+
+  it("appends to an existing dataLayer", () => {
+    window.dataLayer = [{ event: "page_view" }];
+    pushRawlyticsEvent("subscribe_submitted", { site: "prw" });
+    expect(window.dataLayer).toEqual([
+      { event: "page_view" },
+      { event: "subscribe_submitted", site: "prw" },
+    ]);
+  });
+
+  it("drops email-like properties", () => {
+    pushRawlyticsEvent("join_submitted", { email: "cadet@example.com", step: "commit", note: "hi@there" });
+    expect(window.dataLayer).toEqual([{ event: "join_submitted", step: "commit" }]);
+    expect(JSON.stringify(window.dataLayer)).not.toContain("@");
+  });
+
+  it("is a no-op during SSR", () => {
+    vi.stubGlobal("window", undefined);
+    expect(() => pushRawlyticsEvent("join_started")).not.toThrow();
+  });
+});
+
+describe("captureEvent dual-write", () => {
+  it("still records the PostHog event and also pushes to dataLayer", () => {
+    captureEvent("score_started");
+    expect(ph.capture).toHaveBeenCalledWith("score_started", undefined);
+    expect(window.dataLayer).toEqual([{ event: "score_started" }]);
+  });
+
+  it("forwards the same properties to both sinks", () => {
+    captureEvent("join_step_completed", { step: "name", step_index: 1 });
+    expect(ph.capture).toHaveBeenCalledWith("join_step_completed", { step: "name", step_index: 1 });
+    expect(window.dataLayer).toEqual([{ event: "join_step_completed", step: "name", step_index: 1 }]);
+  });
+});

@@ -1,7 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/subscribe/route";
 import { GET as confirmGet, POST as confirmPost } from "@/app/api/confirm/route";
-import { signConfirmToken } from "@/lib/subscribe/confirm";
+import { verifyConfirmToken, signConfirmToken } from "@/lib/subscribe/confirm";
+
+const confirmed = vi.hoisted(() => ({
+  captureNewsletterConfirmed: vi.fn(async () => undefined),
+  fallbackDistinctId: (email: string) => `prw_${email.trim().toLowerCase().slice(0, 4)}`,
+}));
+
+const rawlytics = vi.hoisted(() => ({
+  sendRawlyticsWebhook: vi.fn(async () => undefined),
+}));
+
+vi.mock("@/lib/newsletter-confirmed", () => confirmed);
+vi.mock("@/lib/rawlytics-server", () => rawlytics);
 import { normalizeEmail } from "@/lib/email";
 import { checkAccess, UNSIGNED_ACCESS } from "@/lib/rewind/access";
 
@@ -47,6 +59,10 @@ function clearProviderEnv() {
     "CONFIRM_FROM",
     "SITE_URL",
     "VERCEL_ENV",
+    "NEXT_PUBLIC_POSTHOG_KEY",
+    "NEXT_PUBLIC_POSTHOG_HOST",
+    "NEXT_PUBLIC_SITE_ID",
+    "RAWLYTICS_WEBHOOK_SECRET",
   ]) {
     vi.stubEnv(name, "");
   }
@@ -55,6 +71,10 @@ function clearProviderEnv() {
 
 beforeEach(() => {
   clearProviderEnv();
+  confirmed.captureNewsletterConfirmed.mockReset();
+  confirmed.captureNewsletterConfirmed.mockResolvedValue(undefined);
+  rawlytics.sendRawlyticsWebhook.mockReset();
+  rawlytics.sendRawlyticsWebhook.mockResolvedValue(undefined);
   vi.spyOn(console, "info").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
@@ -187,6 +207,49 @@ describe("double opt-in", () => {
     expect(sent.text).not.toContain("/api/confirm");
   });
 
+  it("seals signup attribution into the confirmation token", async () => {
+    vi.stubEnv("RESEND_API_KEY", "re_test");
+    vi.stubEnv("RESEND_AGENTIC_SEGMENT_ID", "seg_1");
+    vi.stubEnv("CONFIRM_SECRET", "s".repeat(32));
+    vi.stubEnv("CONFIRM_FROM", "The Agentic Rewind <hello@mail.example>");
+    const fetchSpy = vi.fn(async () => new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", fetchSpy);
+    const response = await post({
+      ...valid,
+      email: "attributed@example.com",
+      utm_source: "LinkedIn",
+      utm_medium: "Social",
+      utm_campaign: "launch",
+      utm_content: "post",
+      ref_host: "news.ycombinator.com",
+      landing_path: "/room",
+      signup_location: "Terminal",
+      distinct_id: "ph_visitor.1",
+      issue: "4",
+      email_address: "smuggled@example.com",
+    });
+    expect(response.status).toBe(200);
+    const sent = JSON.parse(String((fetchSpy.mock.calls[0] as unknown as [string, RequestInit])[1].body));
+    const token = decodeURIComponent(String(sent.text).split("#token=")[1]?.split(/\s/)[0] ?? "");
+    expect(verifyConfirmToken("s".repeat(32), token)).toMatchObject({
+      ok: true,
+      email: "attributed@example.com",
+      newsletter: "agentic",
+      analytics: {
+        utm_source: "linkedin",
+        utm_medium: "social",
+        utm_campaign: "launch",
+        utm_content: "post",
+        ref_host: "news.ycombinator.com",
+        landing_path: "/room",
+        signup_location: "terminal",
+        distinct_id: "ph_visitor.1",
+        issue: 4,
+      },
+    });
+    expect(token).not.toContain("smuggled");
+  });
+
   it("cooldown: a second signup for the same address and list within 10 minutes sends nothing", async () => {
     vi.stubEnv("RESEND_API_KEY", "re_test");
     vi.stubEnv("RESEND_AGENTIC_SEGMENT_ID", "seg_1");
@@ -267,6 +330,27 @@ describe("/api/confirm", () => {
     const [url, init] = fetchSpy.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe("https://api.resend.com/contacts");
     expect(JSON.parse(String(init.body))).toMatchObject({ email: "reader@example.com", segments: [{ id: "seg_1" }] });
+    expect(confirmed.captureNewsletterConfirmed).toHaveBeenCalledTimes(1);
+    expect(confirmed.captureNewsletterConfirmed).toHaveBeenCalledWith({
+      email: "reader@example.com",
+      newsletter: "agentic",
+      analytics: null,
+    });
+    expect(rawlytics.sendRawlyticsWebhook).toHaveBeenCalledTimes(1);
+    expect(rawlytics.sendRawlyticsWebhook).toHaveBeenCalledWith({
+      event: "newsletter_confirmed",
+      path: "/confirmed",
+      visitor_id: "prw_read",
+      newsletter: "agentic",
+    });
+    expect(JSON.stringify(rawlytics.sendRawlyticsWebhook.mock.calls)).not.toContain("@");
+  });
+
+  it("still confirms when PostHog capture throws", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 200 })));
+    confirmed.captureNewsletterConfirmed.mockRejectedValueOnce(new Error("posthog down"));
+    const response = await press(signConfirmToken(secret, "reader@example.com", "agentic"));
+    expect(response.headers.get("location")?.startsWith("https://example.test/confirmed/ok#access=")).toBe(true);
   });
 
   it("POST mints a signed access token in the fragment once the link is used", async () => {
@@ -284,6 +368,8 @@ describe("/api/confirm", () => {
     const old = signConfirmToken(secret, "reader@example.com", "agentic", Date.now() - 48 * 3600 * 1000);
     expect((await press(old)).headers.get("location")).toBe("https://example.test/confirmed/expired");
     expect(fetchSpy).not.toHaveBeenCalled();
+    expect(confirmed.captureNewsletterConfirmed).not.toHaveBeenCalled();
+    expect(rawlytics.sendRawlyticsWebhook).not.toHaveBeenCalled();
   });
 
   it("POST with a forged or missing token adds nothing", async () => {
@@ -326,5 +412,14 @@ describe("/api/confirm", () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response('{"message":"boom"}', { status: 500 })));
     const response = await press(signConfirmToken(secret, "reader@example.com", "agentic"));
     expect(response.headers.get("location")).toBe("https://example.test/confirmed/error");
+    expect(confirmed.captureNewsletterConfirmed).not.toHaveBeenCalled();
+    expect(rawlytics.sendRawlyticsWebhook).not.toHaveBeenCalled();
+  });
+
+  it("still confirms when the Rawlytics webhook throws", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 200 })));
+    rawlytics.sendRawlyticsWebhook.mockRejectedValueOnce(new Error("rawlytics down"));
+    const response = await press(signConfirmToken(secret, "reader@example.com", "agentic"));
+    expect(response.headers.get("location")?.startsWith("https://example.test/confirmed/ok#access=")).toBe(true);
   });
 });

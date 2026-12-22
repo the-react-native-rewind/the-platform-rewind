@@ -13,6 +13,8 @@
   "dependencies": {
     "ai": "7.1.4",
     "next": "16.5.1",
+    "posthog-js": "^1.467.3",
+    "posthog-node": "^5.74.0",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "server-only": "0.0.1"

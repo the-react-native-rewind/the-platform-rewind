@@ -130,7 +130,7 @@ describe("goodbye: wiring", () => {
   });
 
   it("keeps the honeypot, the API call and the shard", () => {
-    expect(terminal).toContain("signup(email, lists, honeypot)");
+    expect(terminal).toContain('signup(email, lists, honeypot, "terminal")');
     expect(terminal).toContain("addShard(1)");
   });
 
