@@ -1,4 +1,5 @@
 import { verifyConfirmToken } from "@/lib/subscribe/confirm";
+import { captureNewsletterConfirmed } from "@/lib/newsletter-confirmed";
 import { confirmResendContact } from "@/lib/subscribe/providers";
 import { siteUrl } from "@/lib/subscribe/site";
 import { redactEmail } from "@/lib/email";
@@ -46,6 +47,18 @@ export async function POST(request: Request) {
   }
 
   console.info(`[platform-rewind] confirmed ${redactEmail(checked.email)} for ${checked.newsletter}`);
+  try {
+    await captureNewsletterConfirmed({
+      email: checked.email,
+      newsletter: checked.newsletter,
+      analytics: checked.analytics,
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    console.error(
+      `[platform-rewind] newsletter_confirmed was not recorded${message && !message.includes("@") ? `: ${message}` : ""}`,
+    );
+  }
   // Confirmed: this is where the chat's access token is minted. It rides in the #fragment, so it
   // never reaches a server log, and /confirmed/ok stores it for the game.
   const access = issueAccess("site", [checked.newsletter]);

@@ -188,7 +188,7 @@ export function Terminal({
     sound.play("subscribe");
     setStage("sending");
     push(entry("system", `SUBSCRIBING . . . ${lists.length === 2 ? "2 NEWSLETTERS" : "1 NEWSLETTER"}`, still));
-    const result = await signup(email, lists, honeypot);
+    const result = await signup(email, lists, honeypot, "terminal");
     if (!result.ok) {
       push(entry("error", result.error, still));
       setStage("signup");

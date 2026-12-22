@@ -1,29 +1,61 @@
 "use client";
 
+import { captureEvent, getPostHogDistinctId, siteId } from "@/lib/analytics";
+import { attributionFields, captureFirstTouch, getAttribution } from "@/lib/attribution";
 import type { ChatLine } from "@/game/store";
 
 export type SignupResult =
   | { ok: true; lines: string[]; access: string | null; pending: boolean; lists: string[]; preview: boolean }
   | { ok: false; error: string };
 
-export async function signup(email: string, lists: string[], honeypot: string): Promise<SignupResult> {
+export async function signup(
+  email: string,
+  lists: string[],
+  honeypot: string,
+  signupLocation?: string,
+): Promise<SignupResult> {
+  captureFirstTouch();
+  const attribution = getAttribution();
+  const bot = honeypot.trim().length > 0;
+  const distinctId = bot ? null : getPostHogDistinctId();
   try {
     const response = await fetch("/api/subscribe", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ email, newsletters: lists, hp_field: honeypot }),
+      body: JSON.stringify({
+        email,
+        newsletters: lists,
+        hp_field: honeypot,
+        ...attributionFields(attribution),
+        ...(signupLocation ? { signup_location: signupLocation } : {}),
+        ...(distinctId ? { distinct_id: distinctId } : {}),
+      }),
     });
     const body = (await response.json().catch(() => null)) as Record<string, unknown> | null;
     if (!body || body.ok !== true) {
       return { ok: false, error: typeof body?.error === "string" ? body.error : "The signal did not go through. Try again." };
     }
     const results = Array.isArray(body.results) ? (body.results as { id: string; ok: boolean }[]) : [];
+    const subscribed = results.filter((result) => result.ok).map((result) => result.id);
+    if (!bot) {
+      captureEvent("subscribe_submitted", {
+        site: siteId(),
+        newsletters: subscribed.length ? subscribed : lists,
+        signup_location: signupLocation ?? null,
+        utm_source: attribution?.utm_source ?? null,
+        utm_medium: attribution?.utm_medium ?? null,
+        utm_campaign: attribution?.utm_campaign ?? null,
+        utm_content: attribution?.utm_content ?? null,
+        ref_host: attribution?.ref_host ?? null,
+        landing_path: attribution?.landing_path ?? null,
+      });
+    }
     return {
       ok: true,
       lines: Array.isArray(body.lines) ? (body.lines as string[]) : [],
       access: typeof body.access === "string" ? body.access : null,
       pending: body.pending === true,
-      lists: results.filter((result) => result.ok).map((result) => result.id),
+      lists: subscribed,
       preview: body.preview === true,
     };
   } catch {

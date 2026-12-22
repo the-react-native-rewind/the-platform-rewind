@@ -1,9 +1,10 @@
+import type { SignupAnalytics } from "@/lib/attribution";
 import { redactEmail } from "@/lib/email";
 import { getNewsletter, isNewsletterId, type NewsletterId } from "@/lib/newsletters";
 import { subscribeAgentic, subscribeReactNative } from "@/lib/subscribe/providers";
 import type { AdapterOutcome, NewsletterResult, SubscribeSuccess } from "@/lib/subscribe/types";
 
-const adapters: Record<NewsletterId, (email: string) => Promise<AdapterOutcome>> = {
+const adapters: Record<NewsletterId, (email: string, analytics?: SignupAnalytics) => Promise<AdapterOutcome>> = {
   agentic: subscribeAgentic,
   "react-native": subscribeReactNative,
 };
@@ -75,9 +76,10 @@ export function buildSuccess(results: NewsletterResult[]): SubscribeSuccess {
 export async function subscribeToSelected(
   email: string,
   ids: NewsletterId[],
+  analytics?: SignupAnalytics,
 ): Promise<{ status: number; body: SubscribeSuccess | { ok: false; error: string; results?: NewsletterResult[] } }> {
   const production = isProductionDeployment();
-  const results = await Promise.all(ids.map((id) => subscribeOne(email, id, production)));
+  const results = await Promise.all(ids.map((id) => subscribeOne(email, id, production, analytics)));
   const succeeded = results.filter((result) => result.ok);
 
   if (succeeded.length === 0) {
@@ -113,9 +115,10 @@ async function subscribeOne(
   email: string,
   id: NewsletterId,
   production: boolean,
+  analytics?: SignupAnalytics,
 ): Promise<NewsletterResult> {
   const newsletter = getNewsletter(id);
-  const outcome = await adapters[id](email);
+  const outcome = await adapters[id](email, analytics);
 
   if (!outcome.configured) {
     if (production) {

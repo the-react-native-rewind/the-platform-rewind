@@ -40,7 +40,7 @@ describe("the fast signup form", () => {
   it("puts the honeypot field on the form and pauses the room while it is open", () => {
     const form = readFileSync(new URL("./QuickSignup.tsx", import.meta.url), "utf8");
     expect(form).toContain('name="hp_field"');
-    expect(form).toContain("signup(email.trim(), lists, honeypot)");
+    expect(form).toContain('signup(email.trim(), lists, honeypot, "quick")');
     const game = readFileSync(new URL("./Game.tsx", import.meta.url), "utf8");
     // the keyboard handler bails out before the engine while the form is open
     expect(game.indexOf("if (quick) {")).toBeGreaterThan(-1);
