@@ -1,3 +1,4 @@
+import { hasSignupAnalytics, readSignupAnalytics } from "@/lib/attribution";
 import { normalizeEmail } from "@/lib/email";
 import { clientKey, createRateLimiter } from "@/lib/subscribe/rateLimit";
 import { isCrossSite, readCappedBody } from "@/lib/http/request";
@@ -64,7 +65,8 @@ export async function POST(request: Request) {
     return Response.json({ ok: false, error: selected.error }, { status: 400 });
   }
 
-  const outcome = await subscribeToSelected(email, selected.ids);
+  const analytics = readSignupAnalytics(body);
+  const outcome = await subscribeToSelected(email, selected.ids, hasSignupAnalytics(analytics) ? analytics : undefined);
   if (!outcome.body.ok) {
     return Response.json(outcome.body, { status: outcome.status });
   }

@@ -202,7 +202,7 @@ function MiniSignup({ list, name }: { list: string; name: string }) {
   async function submit(event: FormEvent) {
     event.preventDefault();
     setState({ kind: "sending", text: "" });
-    const result = await signup(email, [list], "");
+    const result = await signup(email, [list], "", "cabinet");
     if (!result.ok) {
       setState({ kind: "error", text: result.error });
       return;

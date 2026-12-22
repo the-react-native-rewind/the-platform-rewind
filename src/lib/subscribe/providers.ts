@@ -1,5 +1,6 @@
+import { hasSignupAnalytics, type SignupAnalytics } from "@/lib/attribution";
 import { getNewsletter, type NewsletterId } from "@/lib/newsletters";
-import { signConfirmToken } from "@/lib/subscribe/confirm";
+import { CONFIRM_TTL_MS, signConfirmToken } from "@/lib/subscribe/confirm";
 import { providerRequest, ProviderRequestError, readProviderMessage } from "@/lib/subscribe/http";
 import { createRateLimiter } from "@/lib/subscribe/rateLimit";
 import { siteUrl } from "@/lib/subscribe/site";
@@ -28,8 +29,8 @@ function failure(error: unknown, fallback: string): AdapterOutcome {
  * adapter calls Resend's Contacts API directly: a segment id uses the current API, and
  * an audience id uses the legacy audiences endpoint.
  */
-export async function subscribeAgentic(email: string): Promise<AdapterOutcome> {
-  return requestResendConfirmation("agentic", email);
+export async function subscribeAgentic(email: string, analytics?: SignupAnalytics): Promise<AdapterOutcome> {
+  return requestResendConfirmation("agentic", email, analytics);
 }
 
 /**
@@ -65,7 +66,11 @@ function resendList(id: NewsletterId): { apiKey: string; segmentId?: string; aud
  * sends a confirmation email carrying an HMAC-signed, expiring link. The contact is
  * created in the segment by `confirmResendContact`, after the link is clicked.
  */
-async function requestResendConfirmation(id: NewsletterId, email: string): Promise<AdapterOutcome> {
+async function requestResendConfirmation(
+  id: NewsletterId,
+  email: string,
+  analytics?: SignupAnalytics,
+): Promise<AdapterOutcome> {
   const list = resendList(id);
   if (!list) return { configured: false };
 
@@ -81,7 +86,14 @@ async function requestResendConfirmation(id: NewsletterId, email: string): Promi
   if (coolingDown(id, email)) return { configured: true, ok: true, confirmation: "email" };
 
   const newsletter = getNewsletter(id);
-  const token = signConfirmToken(secret, email, id);
+  const token = signConfirmToken(
+    secret,
+    email,
+    id,
+    Date.now(),
+    CONFIRM_TTL_MS,
+    hasSignupAnalytics(analytics) ? analytics : undefined,
+  );
   // A page with a Confirm button, not the API, so link scanners do not confirm. The token is in
   // the #fragment, which is never sent to the server and so never lands in request logs.
   const link = `${siteUrl()}/confirmed/pending#token=${encodeURIComponent(token)}`;
@@ -210,7 +222,7 @@ async function createLegacyAudienceContact(
  * If MailerLite credentials are absent and Strapi credentials are present, we write
  * a subscriber document instead. That path is for a collection you know exists.
  */
-export async function subscribeReactNative(email: string): Promise<AdapterOutcome> {
+export async function subscribeReactNative(email: string, analytics?: SignupAnalytics): Promise<AdapterOutcome> {
   const mailerLiteKey = process.env.MAILERLITE_API_KEY?.trim();
   if (mailerLiteKey) {
     try {
@@ -223,7 +235,7 @@ export async function subscribeReactNative(email: string): Promise<AdapterOutcom
   // The Resend account also holds a "The React Native Rewind" segment. When MailerLite
   // is not configured, a Resend key plus that segment id (and the confirm settings) is enough.
   if (resendList("react-native")) {
-    return requestResendConfirmation("react-native", email);
+    return requestResendConfirmation("react-native", email, analytics);
   }
 
   const strapiUrl = process.env.STRAPI_URL?.trim();
