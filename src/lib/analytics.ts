@@ -24,6 +24,10 @@ export function initPostHog(): boolean {
       person_profiles: "identified_only",
       capture_pageview: false,
       capture_pageleave: true,
+      // Cookieless: nothing in cookies or localStorage, no autocapture, no replays (EU/GDPR).
+      persistence: "memory",
+      autocapture: false,
+      disable_session_recording: true,
     });
   }
   posthog.register({ site: siteId() });

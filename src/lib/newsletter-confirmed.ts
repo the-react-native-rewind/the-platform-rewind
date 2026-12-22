@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { PostHog } from "posthog-node";
 import type { SignupAnalytics } from "@/lib/attribution";
 import type { NewsletterId } from "@/lib/newsletters";
@@ -16,10 +16,21 @@ export function deterministicUuid(seed: string): string {
   return `${hash.slice(0, 8)}-${hash.slice(8, 12)}-5${hash.slice(13, 16)}-a${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
 }
 
-/** A stable id when the signup did not carry a PostHog distinct id. Not reversible to the address. */
-export function fallbackDistinctId(email: string): string {
+/** Domain-separated HMAC of the address, keyed with the server secret. */
+function keyedDigest(secret: string, purpose: string, value: string): string {
+  return createHmac("sha256", secret).update(`${purpose}:${value}`).digest("hex");
+}
+
+/**
+ * A stable id when the signup did not carry a PostHog distinct id. Keyed with
+ * CONFIRM_SECRET so it cannot be reversed by hashing a list of addresses.
+ * Returns null without a secret: the server event is skipped rather than
+ * falling back to a plain hash.
+ */
+export function fallbackDistinctId(email: string, secret: string): string | null {
+  if (!secret) return null;
   const normalised = email.trim().toLowerCase();
-  return `prw_${createHash("sha256").update(normalised).digest("hex").slice(0, 16)}`;
+  return `prw_${keyedDigest(secret, "posthog-distinct-id", normalised).slice(0, 32)}`;
 }
 
 // Dynamic lookup so Next does not inline NEXT_PUBLIC_* into the server bundle.
@@ -55,6 +66,12 @@ export async function captureNewsletterConfirmed(input: {
 
   const analytics = input.analytics;
   const email = input.email.trim().toLowerCase();
+  const secret = runtimeEnv("CONFIRM_SECRET");
+  const distinctId = analytics?.distinct_id || fallbackDistinctId(email, secret);
+  if (!distinctId) return;
+  const dedupeSeed = secret
+    ? keyedDigest(secret, "posthog-confirm-uuid", `${email}-${input.newsletter}`)
+    : `prw-confirm-${email}-${input.newsletter}`;
   const client = new PostHog(key, {
     host: runtimeEnv("NEXT_PUBLIC_POSTHOG_HOST") || DEFAULT_HOST,
     flushAt: 1,
@@ -80,9 +97,9 @@ export async function captureNewsletterConfirmed(input: {
     if (typeof analytics?.issue === "number") properties.issue = analytics.issue;
 
     client.capture({
-      distinctId: analytics?.distinct_id || fallbackDistinctId(email),
+      distinctId,
       event: "newsletter_confirmed",
-      uuid: deterministicUuid(`prw-confirm-${email}-${input.newsletter}`),
+      uuid: deterministicUuid(dedupeSeed),
       properties,
     });
   } finally {
