@@ -176,6 +176,7 @@ The sibling repositories are private and were not readable from this environment
 | `NEXT_PUBLIC_POSTHOG_KEY` | No | PostHog project key. When unset, analytics is a no-op so local and CI builds stay quiet |
 | `NEXT_PUBLIC_POSTHOG_HOST` | No | PostHog API host. Defaults to `https://eu.i.posthog.com` |
 | `NEXT_PUBLIC_SITE_ID` | No | PostHog `site` super property on every event. Defaults to `prw` |
+| `RAWLYTICS_WEBHOOK_SECRET` | No | Bearer secret for the Rawlytics server webhook. When unset, server-side Rawlytics events are a no-op. The browser pixel does not use this |
 
 `VERCEL_ENV=production` without the credentials for a chosen newsletter returns an error for that newsletter. If every chosen newsletter is unconfigured, the response is `503` and the terminal shows the error. In any other environment, a missing provider is logged as `[platform-rewind] mock subscribe` and the terminal says it was a preview.
 
@@ -209,7 +210,7 @@ Nobody is added to a list just because someone typed their address.
 
 ### Security headers
 
-`next.config.ts` sets a Content Security Policy, HSTS, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Frame-Options: DENY` and `frame-ancestors 'none'` on every route. The policy allows exactly what the game uses: its own scripts, fonts and routes, and player frames on `youtube-nocookie.com` for the tape deck (an embed, so no YouTube script runs on this origin; the deck buttons talk to it with `postMessage`), video thumbnails from `i.ytimg.com` for the latest tape on the corkboard, and PostHog (`https://*.posthog.com`) for product analytics. Add a host there before embedding anything new. `script-src` keeps `'unsafe-inline'` because Next.js inlines its bootstrap scripts and a nonce would make every page dynamic.
+`next.config.ts` sets a Content Security Policy, HSTS, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Frame-Options: DENY` and `frame-ancestors 'none'` on every route. The policy allows exactly what the game uses: its own scripts, fonts and routes, and player frames on `youtube-nocookie.com` for the tape deck (an embed, so no YouTube script runs on this origin; the deck buttons talk to it with `postMessage`), video thumbnails from `i.ytimg.com` for the latest tape on the corkboard, PostHog (`https://*.posthog.com`) for product analytics, and Rawlytics (`https://t.theplatformrewind.com`) for first-party analytics. Add a host there before embedding anything new. `script-src` keeps `'unsafe-inline'` because Next.js inlines its bootstrap scripts and a nonce would make every page dynamic.
 
 One address can succeed while another fails. The response is `207` and the terminal names both outcomes. The form also ignores a filled honeypot field named `hp_field`.
 

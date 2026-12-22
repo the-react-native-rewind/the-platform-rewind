@@ -30,6 +30,8 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     <html lang="en" className={`${terminal.variable} ${pixel.variable} ${marker.variable}`}>
       <body>
         <PostHogProvider>{children}</PostHogProvider>
+        {/* Parser-inserted so t.js can read document.currentScript. */}
+        <script src="https://t.theplatformrewind.com/t.js" defer />
       </body>
     </html>
   );
