@@ -5,9 +5,15 @@ import { verifyConfirmToken, signConfirmToken } from "@/lib/subscribe/confirm";
 
 const confirmed = vi.hoisted(() => ({
   captureNewsletterConfirmed: vi.fn(async () => undefined),
+  fallbackDistinctId: (email: string) => `prw_${email.trim().toLowerCase().slice(0, 4)}`,
+}));
+
+const rawlytics = vi.hoisted(() => ({
+  sendRawlyticsWebhook: vi.fn(async () => undefined),
 }));
 
 vi.mock("@/lib/newsletter-confirmed", () => confirmed);
+vi.mock("@/lib/rawlytics-server", () => rawlytics);
 import { normalizeEmail } from "@/lib/email";
 import { checkAccess, UNSIGNED_ACCESS } from "@/lib/rewind/access";
 
@@ -56,6 +62,7 @@ function clearProviderEnv() {
     "NEXT_PUBLIC_POSTHOG_KEY",
     "NEXT_PUBLIC_POSTHOG_HOST",
     "NEXT_PUBLIC_SITE_ID",
+    "RAWLYTICS_WEBHOOK_SECRET",
   ]) {
     vi.stubEnv(name, "");
   }
@@ -66,6 +73,8 @@ beforeEach(() => {
   clearProviderEnv();
   confirmed.captureNewsletterConfirmed.mockReset();
   confirmed.captureNewsletterConfirmed.mockResolvedValue(undefined);
+  rawlytics.sendRawlyticsWebhook.mockReset();
+  rawlytics.sendRawlyticsWebhook.mockResolvedValue(undefined);
   vi.spyOn(console, "info").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
@@ -327,6 +336,14 @@ describe("/api/confirm", () => {
       newsletter: "agentic",
       analytics: null,
     });
+    expect(rawlytics.sendRawlyticsWebhook).toHaveBeenCalledTimes(1);
+    expect(rawlytics.sendRawlyticsWebhook).toHaveBeenCalledWith({
+      event: "newsletter_confirmed",
+      path: "/confirmed",
+      visitor_id: "prw_read",
+      newsletter: "agentic",
+    });
+    expect(JSON.stringify(rawlytics.sendRawlyticsWebhook.mock.calls)).not.toContain("@");
   });
 
   it("still confirms when PostHog capture throws", async () => {
@@ -352,6 +369,7 @@ describe("/api/confirm", () => {
     expect((await press(old)).headers.get("location")).toBe("https://example.test/confirmed/expired");
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(confirmed.captureNewsletterConfirmed).not.toHaveBeenCalled();
+    expect(rawlytics.sendRawlyticsWebhook).not.toHaveBeenCalled();
   });
 
   it("POST with a forged or missing token adds nothing", async () => {
@@ -395,5 +413,13 @@ describe("/api/confirm", () => {
     const response = await press(signConfirmToken(secret, "reader@example.com", "agentic"));
     expect(response.headers.get("location")).toBe("https://example.test/confirmed/error");
     expect(confirmed.captureNewsletterConfirmed).not.toHaveBeenCalled();
+    expect(rawlytics.sendRawlyticsWebhook).not.toHaveBeenCalled();
+  });
+
+  it("still confirms when the Rawlytics webhook throws", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 200 })));
+    rawlytics.sendRawlyticsWebhook.mockRejectedValueOnce(new Error("rawlytics down"));
+    const response = await press(signConfirmToken(secret, "reader@example.com", "agentic"));
+    expect(response.headers.get("location")?.startsWith("https://example.test/confirmed/ok#access=")).toBe(true);
   });
 });
