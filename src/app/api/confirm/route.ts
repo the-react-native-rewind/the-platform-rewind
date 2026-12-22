@@ -1,5 +1,6 @@
 import { verifyConfirmToken } from "@/lib/subscribe/confirm";
-import { captureNewsletterConfirmed } from "@/lib/newsletter-confirmed";
+import { captureNewsletterConfirmed, fallbackDistinctId } from "@/lib/newsletter-confirmed";
+import { sendRawlyticsWebhook } from "@/lib/rawlytics-server";
 import { confirmResendContact } from "@/lib/subscribe/providers";
 import { siteUrl } from "@/lib/subscribe/site";
 import { redactEmail } from "@/lib/email";
@@ -58,6 +59,26 @@ export async function POST(request: Request) {
     console.error(
       `[platform-rewind] newsletter_confirmed was not recorded${message && !message.includes("@") ? `: ${message}` : ""}`,
     );
+  }
+  const analytics = checked.analytics;
+  // Keyed with CONFIRM_SECRET; without a browser id or a usable key the event is skipped.
+  const visitorId = analytics?.distinct_id || fallbackDistinctId(checked.email, secret ?? "");
+  if (visitorId) try {
+    await sendRawlyticsWebhook({
+      event: "newsletter_confirmed",
+      path: "/confirmed",
+      visitor_id: visitorId,
+      newsletter: checked.newsletter,
+      ...(analytics?.utm_source ? { utm_source: analytics.utm_source } : {}),
+      ...(analytics?.utm_medium ? { utm_medium: analytics.utm_medium } : {}),
+      ...(analytics?.utm_campaign ? { utm_campaign: analytics.utm_campaign } : {}),
+      ...(analytics?.utm_content ? { utm_content: analytics.utm_content } : {}),
+      ...(analytics?.ref_host ? { ref_host: analytics.ref_host } : {}),
+      ...(analytics?.landing_path ? { landing_path: analytics.landing_path } : {}),
+      ...(analytics?.signup_location ? { signup_location: analytics.signup_location } : {}),
+    });
+  } catch {
+    // A webhook failure must not change the confirmation redirect.
   }
   // Confirmed: this is where the chat's access token is minted. It rides in the #fragment, so it
   // never reaches a server log, and /confirmed/ok stores it for the game.

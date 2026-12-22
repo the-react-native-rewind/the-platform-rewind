@@ -1,6 +1,8 @@
 import { parseGroupApplication } from "@/lib/group/apply";
 import { saveWhatsAppApplication } from "@/lib/group/notion";
 import { redactEmail } from "@/lib/email";
+import { fallbackDistinctId } from "@/lib/newsletter-confirmed";
+import { sendRawlyticsWebhook } from "@/lib/rawlytics-server";
 import { clientKey, createRateLimiter } from "@/lib/subscribe/rateLimit";
 import { isCrossSite, readCappedBody } from "@/lib/http/request";
 
@@ -41,5 +43,19 @@ export async function POST(request: Request) {
 
   const notion = await saveWhatsAppApplication(parsed);
   console.info(`[platform-rewind] group form saved for ${redactEmail(parsed.email)} notion ${notion}`);
+  // /join posts here. Record join_completed after the application write.
+  // Keyed with CONFIRM_SECRET; skipped without it rather than hashing the address unkeyed.
+  const visitorId = fallbackDistinctId(parsed.email, process.env.CONFIRM_SECRET?.trim() ?? "");
+  if (notion !== "failed" && visitorId) {
+    try {
+      await sendRawlyticsWebhook({
+        event: "join_completed",
+        path: "/join",
+        visitor_id: visitorId,
+      });
+    } catch {
+      // A webhook failure must not change the join response.
+    }
+  }
   return Response.json({ ok: true, email: parsed.email });
 }

@@ -18,23 +18,24 @@ function posthogCspHosts(): string {
 }
 
 const posthogHosts = posthogCspHosts();
+const rawlyticsHost = "https://t.theplatformrewind.com";
 
 /**
  * Content Security Policy. Next.js inlines small bootstrap scripts, and a per-request nonce
  * would make every page dynamic, so script-src keeps 'unsafe-inline'. Everything else is
  * pinned to what the game uses: its own scripts, fonts and API routes, and the tape deck's
  * youtube-nocookie.com player frames (a plain embed, so no YouTube script runs on this origin),
- * YouTube thumbnails from i.ytimg.com for the corkboard's latest tape, and PostHog for
- * product analytics on /score and /join.
+ * YouTube thumbnails from i.ytimg.com for the corkboard's latest tape, PostHog for
+ * product analytics on /score and /join, and Rawlytics first-party analytics.
  */
 const contentSecurityPolicy = [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""} ${posthogHosts}`,
+  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""} ${posthogHosts} ${rawlyticsHost}`,
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https://i.ytimg.com",
   "media-src 'self'",
   "font-src 'self' data:",
-  `connect-src 'self'${isDev ? " ws: wss:" : ""} ${posthogHosts}`,
+  `connect-src 'self'${isDev ? " ws: wss:" : ""} ${posthogHosts} ${rawlyticsHost}`,
   "worker-src 'self' blob: data:",
   "frame-src https://www.youtube-nocookie.com",
   "object-src 'none'",

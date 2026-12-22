@@ -1,5 +1,6 @@
 import posthog from "posthog-js";
 import { captureFirstTouch } from "@/lib/attribution";
+import { pushRawlyticsEvent } from "@/lib/rawlytics";
 
 const DEFAULT_POSTHOG_HOST = "https://eu.i.posthog.com";
 
@@ -37,6 +38,7 @@ export function initPostHog(): boolean {
 
 export function captureEvent(event: string, properties?: Record<string, unknown>) {
   if (typeof window === "undefined") return;
+  pushRawlyticsEvent(event, properties);
   if (!posthog.__loaded && !initPostHog()) return;
   if (!posthog.__loaded) return;
   posthog.capture(event, properties);
