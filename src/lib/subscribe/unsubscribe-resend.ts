@@ -150,6 +150,35 @@ export async function unsubscribeResendContact(
   }
 }
 
+export function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+/** Whether the address is a Resend contact. Never throws. */
+export async function resendContactExists(
+  email: string,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<"yes" | "no" | "unconfigured" | "error"> {
+  const apiKey = env.RESEND_API_KEY?.trim();
+  if (!apiKey) return "unconfigured";
+  try {
+    const found = await providerRequest(`https://api.resend.com/contacts/${encodeURIComponent(email)}`, {
+      method: "GET",
+      headers: bearer(apiKey),
+    });
+    if (found.status >= 200 && found.status < 300) return "yes";
+    if (found.status === 404) return "no";
+    return "error";
+  } catch {
+    return "error";
+  }
+}
+
 export function unsubscribeFromAddress(env: NodeJS.ProcessEnv = process.env): string | null {
   return env.UNSUBSCRIBE_FROM?.trim() || env.CONFIRM_FROM?.trim() || null;
 }
@@ -184,7 +213,7 @@ export async function sendUnsubscribeLinkEmail(options: {
           "",
           "The link works for 7 days. If this wasn't you, ignore this email and nothing happens.",
         ].join("\n"),
-        html: `<p>Someone, hopefully you, asked to unsubscribe <strong>${options.email}</strong> from <strong>${options.newsletterName}</strong>.</p><p><a href="${options.link}">Confirm unsubscribe</a></p><p style="color:#666;font-size:13px">The link works for 7 days. If this wasn't you, ignore this email and nothing happens.</p>`,
+        html: `<p>Someone, hopefully you, asked to unsubscribe <strong>${escapeHtml(options.email)}</strong> from <strong>${escapeHtml(options.newsletterName)}</strong>.</p><p><a href="${escapeHtml(options.link)}">Confirm unsubscribe</a></p><p style="color:#666;font-size:13px">The link works for 7 days. If this wasn't you, ignore this email and nothing happens.</p>`,
       }),
     });
     if (sent.status >= 200 && sent.status < 300) return { configured: true, ok: true };

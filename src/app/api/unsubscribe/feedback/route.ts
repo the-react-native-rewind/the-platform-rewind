@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { normalizeEmail, redactEmail } from "@/lib/email";
 import { isCrossSite, readCappedBody } from "@/lib/http/request";
 import { fallbackDistinctId } from "@/lib/newsletter-confirmed";
@@ -9,10 +10,28 @@ import {
   parseUnsubscribeSource,
 } from "@/lib/subscribe/unsubscribe";
 import { saveUnsubscribeFeedback } from "@/lib/subscribe/unsubscribe-notion";
-import { unsubscribeSecret, verifyFeedbackToken } from "@/lib/subscribe/unsubscribe-token";
+import { UNSUBSCRIBE_FEEDBACK_TTL_MS, unsubscribeSecret, verifyFeedbackToken } from "@/lib/subscribe/unsubscribe-token";
 
 const limiter = createRateLimiter({ windowMs: 10 * 60 * 1000, max: 8, maxKeys: 5000 });
 const COMMENT_MAX = 2000;
+const USED_MAX = 5000;
+/** Digests of feedback tokens already used on this instance, with their expiry. */
+const usedFeedbackTokens = new Map<string, number>();
+
+/** True the first time a token is seen; false for a replay. */
+function claimFeedbackToken(token: string, now = Date.now()): boolean {
+  for (const [digest, expires] of usedFeedbackTokens) {
+    if (expires <= now) usedFeedbackTokens.delete(digest);
+  }
+  const digest = createHash("sha256").update(token).digest("hex");
+  if (usedFeedbackTokens.has(digest)) return false;
+  if (usedFeedbackTokens.size >= USED_MAX) {
+    const oldest = usedFeedbackTokens.keys().next().value;
+    if (oldest) usedFeedbackTokens.delete(oldest);
+  }
+  usedFeedbackTokens.set(digest, now + UNSUBSCRIBE_FEEDBACK_TTL_MS);
+  return true;
+}
 
 function json(body: unknown, status = 200) {
   return Response.json(body, { status });
@@ -56,6 +75,9 @@ export async function POST(request: Request) {
   const checked = verifyFeedbackToken(secret, feedbackToken, email, newsletter);
   if (!checked.ok) {
     return json({ ok: false, error: "This feedback form has expired." }, 400);
+  }
+  if (!claimFeedbackToken(feedbackToken)) {
+    return json({ ok: false, error: "This feedback was already sent." }, 409);
   }
 
   const notion = await saveUnsubscribeFeedback({
