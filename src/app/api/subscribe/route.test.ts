@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/subscribe/route";
 import { GET as confirmGet, POST as confirmPost } from "@/app/api/confirm/route";
 import { verifyConfirmToken, signConfirmToken } from "@/lib/subscribe/confirm";
+import { contactUnsubscribeToken } from "@/lib/subscribe/unsubscribe-token";
 
 const confirmed = vi.hoisted(() => ({
   captureNewsletterConfirmed: vi.fn(async () => undefined),
@@ -57,6 +58,8 @@ function clearProviderEnv() {
     "STRAPI_API_TOKEN",
     "CONFIRM_SECRET",
     "CONFIRM_FROM",
+    "UNSUBSCRIBE_TOKEN_SECRET",
+    "SUBSCRIBE_TOKEN_SECRET",
     "SITE_URL",
     "VERCEL_ENV",
     "NEXT_PUBLIC_POSTHOG_KEY",
@@ -329,7 +332,11 @@ describe("/api/confirm", () => {
     expect(location.startsWith("https://example.test/confirmed/ok#access=")).toBe(true);
     const [url, init] = fetchSpy.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe("https://api.resend.com/contacts");
-    expect(JSON.parse(String(init.body))).toMatchObject({ email: "reader@example.com", segments: [{ id: "seg_1" }] });
+    expect(JSON.parse(String(init.body))).toMatchObject({
+      email: "reader@example.com",
+      segments: [{ id: "seg_1" }],
+      properties: { unsubscribe_token: contactUnsubscribeToken(secret, "reader@example.com") },
+    });
     expect(confirmed.captureNewsletterConfirmed).toHaveBeenCalledTimes(1);
     expect(confirmed.captureNewsletterConfirmed).toHaveBeenCalledWith({
       email: "reader@example.com",
