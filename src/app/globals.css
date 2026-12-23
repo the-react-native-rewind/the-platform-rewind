@@ -2362,30 +2362,6 @@ kbd {
   color: var(--amber);
 }
 
-.unsub-all {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 12px;
-  align-items: start;
-  margin: 8px 0 18px;
-  cursor: pointer;
-}
-
-.unsub-all input {
-  appearance: none;
-  -webkit-appearance: none;
-  width: 18px;
-  height: 18px; /* taste-skill-ignore: whole pixels so the square stays crisp */
-  margin: 4px 0 0;
-  border: 2px solid var(--g1);
-  background: transparent;
-}
-
-.unsub-all input:checked {
-  background: var(--g1);
-  box-shadow: inset 0 0 0 3px var(--term-bg);
-}
-
 .unsub-field {
   display: grid;
   gap: 6px;

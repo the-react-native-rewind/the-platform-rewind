@@ -71,10 +71,9 @@ function ConfirmScreen({
   initial: Extract<UnsubscribePageState, { screen: "confirm" }>;
   onDone: (done: DoneState) => void;
 }) {
-  const [unsubscribeAll, setUnsubscribeAll] = useState(initial.newsletter === "all");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const label = NEWSLETTER_LABEL[unsubscribeAll ? "all" : initial.newsletter];
+  const label = NEWSLETTER_LABEL[initial.newsletter];
 
   async function confirm() {
     setSending(true);
@@ -82,7 +81,7 @@ function ConfirmScreen({
     if (initial.preview) {
       onDone({
         email: initial.email,
-        newsletter: unsubscribeAll ? "all" : initial.newsletter,
+        newsletter: initial.newsletter,
         source: initial.source,
         alreadyUnsubscribed: false,
         feedbackToken: "preview",
@@ -95,7 +94,7 @@ function ConfirmScreen({
       newsletter: initial.newsletter,
       token: initial.token,
       source: initial.source,
-      unsubscribeAll,
+      unsubscribeAll: false,
     });
     setSending(false);
     if (!result.ok) {
@@ -104,11 +103,10 @@ function ConfirmScreen({
     }
     onDone({
       email: initial.email,
-      newsletter: (result.newsletter === "all" || result.newsletter === "arw" || result.newsletter === "rnr"
-        ? result.newsletter
-        : unsubscribeAll
-          ? "all"
-          : initial.newsletter) as UnsubscribeNewsletter,
+      newsletter:
+        result.newsletter === "all" || result.newsletter === "arw" || result.newsletter === "rnr"
+          ? result.newsletter
+          : initial.newsletter,
       source: initial.source,
       alreadyUnsubscribed: result.alreadyUnsubscribed === true,
       feedbackToken: typeof result.feedbackToken === "string" ? result.feedbackToken : "",
@@ -122,24 +120,11 @@ function ConfirmScreen({
         This will unsubscribe <strong>{initial.email}</strong> from {label}.
         Nothing changes until you press the button.
       </p>
-      {initial.newsletter !== "all" ? (
-        <label className="unsub-all">
-          <input
-            type="checkbox"
-            checked={unsubscribeAll}
-            onChange={(event) => setUnsubscribeAll(event.target.checked)}
-          />
-          <span>Unsubscribe from all Rewind newsletters</span>
-        </label>
-      ) : null}
       <p>
         <button type="button" className="plain-term-button" disabled={sending} onClick={() => void confirm()}>
           {sending ? "Unsubscribing…" : "Confirm unsubscribe"}
         </button>
       </p>
-      {unsubscribeAll && initial.newsletter !== "all" ? (
-        <p className="unsub-fine">You will leave {label}.</p>
-      ) : null}
       {error ? <p className="unsub-error">{error}</p> : null}
     </div>
   );
