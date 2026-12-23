@@ -177,6 +177,11 @@ The sibling repositories are private and were not readable from this environment
 | `NEXT_PUBLIC_POSTHOG_HOST` | No | PostHog API host. Defaults to `https://eu.i.posthog.com` |
 | `NEXT_PUBLIC_SITE_ID` | No | PostHog `site` super property on every event. Defaults to `prw` |
 | `RAWLYTICS_WEBHOOK_SECRET` | No | Bearer secret for the Rawlytics server webhook. When unset, server-side Rawlytics events are a no-op. The browser pixel does not use this |
+| `UNSUBSCRIBE_TOKEN_SECRET` | No | Signs unsubscribe and feedback tokens. Falls back to `SUBSCRIBE_TOKEN_SECRET`, then `CONFIRM_SECRET` |
+| `UNSUBSCRIBE_FROM` | No | Sender for unsubscribe-link emails. Falls back to `CONFIRM_FROM` |
+| `RESEND_REACT_NATIVE_TOPIC_ID` | No | Resend topic opted out for The React Native Rewind. Defaults to the live topic id |
+| `RESEND_AGENTIC_TOPIC_ID` | No | Resend topic opted out for The Agentic Rewind. Defaults to the live topic id |
+| `NOTION_UNSUBSCRIBE_FEEDBACK_DB_ID` | No | Notion database for optional unsubscribe feedback. Writes are skipped when unset |
 
 `VERCEL_ENV=production` without the credentials for a chosen newsletter returns an error for that newsletter. If every chosen newsletter is unconfigured, the response is `503` and the terminal shows the error. In any other environment, a missing provider is logged as `[platform-rewind] mock subscribe` and the terminal says it was a preview.
 
@@ -187,6 +192,14 @@ Nobody is added to a list just because someone typed their address.
 - **MailerLite** (The React Native Rewind): the subscriber is created with status `unconfirmed`, and MailerLite sends its own confirmation email. That email goes out only when double opt-in is switched on in the MailerLite account.
 - **Resend** (The Agentic Rewind, and The React Native Rewind when it uses the Resend segment): signing up sends a confirmation email from `CONFIRM_FROM`. The link opens `/confirmed/pending#token=…`, a page with a **Confirm** button that POSTs the token to `/api/confirm`. The token sits in the URL fragment, which browsers never send to the server, so it stays out of request logs. Older `?token=…` links still work for now; the page reads the token and removes it from the address bar with `history.replaceState`. A GET to `/api/confirm` never confirms; it only forwards to the pending page (moving the token into the fragment), so mail scanners that open links cannot subscribe anyone. Both POST routes read at most 2 KB of body as a stream, whatever Content-Length claims, and answer `403` to requests a browser marks `Sec-Fetch-Site: cross-site`. The token is an HMAC-SHA256 signature (key `CONFIRM_SECRET`) over the address, the newsletter and an expiry 24 hours out. Nothing is stored before the click. A valid click adds the contact to the segment, records a `newsletter_confirmed` PostHog event (no email property; a missing project key is a no-op), and redirects to `/confirmed/ok`. An expired or altered token adds nothing and lands on `/confirmed/expired` or `/confirmed/invalid`. Without `CONFIRM_SECRET` and `CONFIRM_FROM`, a Resend list counts as not configured (preview mock in development, a 503 in production). It never falls back to adding the contact directly.
 - The Strapi fallback has no confirmation step. It is used only when MailerLite and the Resend segment are both unset.
+
+### Unsubscribe
+
+Email footers can link to `/unsubscribe?n=rnr&e=…&t=…&s=welcome` (`n` is `rnr`, `arw`, or `all`; `s` is `welcome`, `broadcast`, or `website`). A GET only validates the token and shows a Confirm button. The button POSTs to `/api/unsubscribe`, which opts the contact out of the matching Resend topic and removes them from the segment when one is configured. It never sets Resend's global `unsubscribed` flag, so a later resubscribe still works.
+
+Resend Automations and Broadcasts can store one deterministic `unsubscribe_token` contact property: `HMAC-SHA256(secret, "unsubscribe:" + email.toLowerCase())`. Links emailed by `/api/unsubscribe/request-link` use a 7-day signed token instead. After a successful unsubscribe the page offers an optional feedback survey. Feedback is written to Notion when `NOTION_UNSUBSCRIBE_FEEDBACK_DB_ID` is set, and a count-only `unsubscribe_feedback` Rawlytics event is sent with no email and no comment.
+
+On Vercel preview and local runs, `/unsubscribe?preview=confirm` and `/unsubscribe?preview=feedback` render those screens without a live token. Production ignores `preview`.
 
 ### Abuse limits
 

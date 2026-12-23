@@ -42,6 +42,10 @@ export function checkboxProperty(value: boolean) {
   return { checkbox: value };
 }
 
+export function dateProperty(iso: string) {
+  return { date: { start: iso } };
+}
+
 export function notionUrl(value: string): string | null {
   const trimmed = value.trim();
   if (!trimmed) return null;
