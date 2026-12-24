@@ -44,12 +44,16 @@ export async function POST(request: Request) {
   const notion = await saveWhatsAppApplication(parsed);
   console.info(`[platform-rewind] group form saved for ${redactEmail(parsed.email)} notion ${notion}`);
   // /join posts here. Record join_completed after the application write.
+  // Rawlytics records this event from the webhook; the browser pixel skips it.
   if (notion !== "failed") {
     try {
+      const visitor_id = fallbackDistinctId(parsed.email);
       await sendRawlyticsWebhook({
         event: "join_completed",
         path: "/join",
-        visitor_id: fallbackDistinctId(parsed.email),
+        visitor_id,
+        // Same applicant always hashes to the same id, so a retried webhook is one completion.
+        dedupe_key: `join_completed:${visitor_id}`,
       });
     } catch {
       // A webhook failure must not change the join response.

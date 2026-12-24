@@ -68,6 +68,7 @@ describe("POST /api/group", () => {
       event: "join_completed",
       path: "/join",
       visitor_id: "prw_hashed",
+      dedupe_key: "join_completed:prw_hashed",
     });
     expect(JSON.stringify(rawlytics.sendRawlyticsWebhook.mock.calls)).not.toContain("ada@example.com");
   });
