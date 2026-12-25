@@ -28,10 +28,13 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" className={`${terminal.variable} ${pixel.variable} ${marker.variable}`}>
+      <head>
+        <link rel="preconnect" href="https://t.theplatformrewind.com" />
+        {/* Parser-inserted so t.js can read document.currentScript. */}
+        <script async src="https://t.theplatformrewind.com/t.js" />
+      </head>
       <body>
         <PostHogProvider>{children}</PostHogProvider>
-        {/* Parser-inserted so t.js can read document.currentScript. */}
-        <script src="https://t.theplatformrewind.com/t.js" defer />
       </body>
     </html>
   );
