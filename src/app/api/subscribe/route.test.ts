@@ -349,8 +349,63 @@ describe("/api/confirm", () => {
       path: "/confirmed",
       visitor_id: "prw_read",
       newsletter: "agentic",
+      dedupe_key: "newsletter_confirmed:prw_read:agentic",
     });
     expect(JSON.stringify(rawlytics.sendRawlyticsWebhook.mock.calls)).not.toContain("@");
+  });
+
+  it("sends the same newsletter_confirmed dedupe_key on a repeat confirmation click", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 200 })));
+    const token = signConfirmToken(secret, "reader@example.com", "agentic");
+    await press(token);
+    await press(token);
+    expect(rawlytics.sendRawlyticsWebhook).toHaveBeenCalledTimes(2);
+    expect(rawlytics.sendRawlyticsWebhook).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ dedupe_key: "newsletter_confirmed:prw_read:agentic" }),
+    );
+    expect(rawlytics.sendRawlyticsWebhook).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ dedupe_key: "newsletter_confirmed:prw_read:agentic" }),
+    );
+    expect(JSON.stringify(rawlytics.sendRawlyticsWebhook.mock.calls)).not.toContain("@");
+  });
+
+  it("keys newsletter_confirmed on the hashed subscriber and newsletter, not the PostHog id", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 200 })));
+    const token = signConfirmToken(secret, "reader@example.com", "agentic", Date.now(), undefined, {
+      distinct_id: "ph_visitor.1",
+    });
+    await press(token);
+    expect(rawlytics.sendRawlyticsWebhook).toHaveBeenCalledWith({
+      event: "newsletter_confirmed",
+      path: "/confirmed",
+      visitor_id: "ph_visitor.1",
+      newsletter: "agentic",
+      dedupe_key: "newsletter_confirmed:prw_read:agentic",
+    });
+    expect(JSON.stringify(rawlytics.sendRawlyticsWebhook.mock.calls)).not.toContain("reader@example.com");
+  });
+
+  it("uses a different newsletter_confirmed dedupe_key for each newsletter", async () => {
+    vi.stubEnv("RESEND_REACT_NATIVE_SEGMENT_ID", "seg_rn");
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 200 })));
+    await press(signConfirmToken(secret, "reader@example.com", "agentic"));
+    await press(signConfirmToken(secret, "reader@example.com", "react-native"));
+    expect(rawlytics.sendRawlyticsWebhook).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        newsletter: "agentic",
+        dedupe_key: "newsletter_confirmed:prw_read:agentic",
+      }),
+    );
+    expect(rawlytics.sendRawlyticsWebhook).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        newsletter: "react-native",
+        dedupe_key: "newsletter_confirmed:prw_read:react-native",
+      }),
+    );
   });
 
   it("still confirms when PostHog capture throws", async () => {
