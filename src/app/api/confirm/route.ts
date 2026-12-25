@@ -62,11 +62,15 @@ export async function POST(request: Request) {
   }
   const analytics = checked.analytics;
   try {
+    // Confirmations are per newsletter. Hash the address so a second click on
+    // the same link collapses even when the token carries a PostHog distinct id.
+    const subscriber_id = fallbackDistinctId(checked.email);
     await sendRawlyticsWebhook({
       event: "newsletter_confirmed",
       path: "/confirmed",
-      visitor_id: analytics?.distinct_id || fallbackDistinctId(checked.email),
+      visitor_id: analytics?.distinct_id || subscriber_id,
       newsletter: checked.newsletter,
+      dedupe_key: `newsletter_confirmed:${subscriber_id}:${checked.newsletter}`,
       ...(analytics?.utm_source ? { utm_source: analytics.utm_source } : {}),
       ...(analytics?.utm_medium ? { utm_medium: analytics.utm_medium } : {}),
       ...(analytics?.utm_campaign ? { utm_campaign: analytics.utm_campaign } : {}),
