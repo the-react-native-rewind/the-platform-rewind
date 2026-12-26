@@ -95,6 +95,7 @@ export function ScoreApp() {
   const [fieldErrors, setFieldErrors] = useState<CaptureErrors>({});
   const [pending, setPending] = useState(false);
   const [result, setResult] = useState<ScoreResult | null>(null);
+  const [saved, setSaved] = useState(true);
   const advancing = useRef(false);
   const lastViewedStep = useRef<string | null>(null);
   const lastResultKey = useRef<string | null>(null);
@@ -212,8 +213,8 @@ export function ScoreApp() {
     return next;
   }
 
-  async function reveal(event: FormEvent) {
-    event.preventDefault();
+  async function reveal(event?: FormEvent) {
+    event?.preventDefault();
     if (!isComplete(answers)) {
       setError(answers.turnover ? "Please answer all 6 questions." : "Please pick your yearly turnover.");
       return;
@@ -241,7 +242,7 @@ export function ScoreApp() {
           hp_field: hpField,
         }),
       });
-      const data = (await response.json()) as { ok?: boolean; error?: string; result?: ScoreResult };
+      const data = (await response.json()) as { ok?: boolean; error?: string; result?: ScoreResult; saved?: boolean };
       if (!response.ok || !data.ok || !data.result) {
         captureEvent("score_submit_failed", {
           reason: response.ok ? "invalid_response" : failureReason(response.status),
@@ -250,6 +251,7 @@ export function ScoreApp() {
         return;
       }
       setResult(data.result);
+      setSaved(data.saved !== false);
       sound.play("subscribe");
       setStep("result");
     } catch {
@@ -272,6 +274,7 @@ export function ScoreApp() {
     setError("");
     setFieldErrors({});
     setResult(null);
+    setSaved(true);
     setStep("landing");
   }
 
@@ -556,6 +559,26 @@ export function ScoreApp() {
           </p>
           <p className="mb-1.5 mt-4 text-[22px]">{result.band.name}</p>
           <p className="m-0 text-[15px] text-[#9aa3b2]">{result.band.blurb}</p>
+
+          {!saved ? (
+            <div className="mt-6 border border-solid border-[#c8f542]/60 bg-[#10141c] px-4 py-4" role="alert">
+              <p className="m-0 text-[15px] text-[#f4f1e8]">
+                We couldn&apos;t save your details on our side, so Luke may not see your score. Try saving again, or book
+                a call directly below.
+              </p>
+              <button
+                type="button"
+                className="lead-quiet mt-2 px-0 py-1.5 underline underline-offset-4"
+                disabled={pending}
+                onClick={() => {
+                  void reveal();
+                }}
+              >
+                {pending ? "Saving…" : "Try saving again"}
+              </button>
+              {error ? <p className="lead-form-error m-0 mt-1">{error}</p> : null}
+            </div>
+          ) : null}
 
           <article className="mt-6 border border-solid border-white/15 bg-[#10141c] px-4 py-5">
             <p className="mb-3 text-xs uppercase tracking-[0.18em] text-[#c8f542]">Your Fastest First Win</p>
