@@ -198,10 +198,71 @@ describe("POST /api/unsubscribe/request-link", () => {
     });
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ ok: true });
-    const sent = JSON.parse(String((fetchSpy.mock.calls[0] as unknown as [string, RequestInit])[1].body));
+    const calls = fetchSpy.mock.calls as unknown as Array<[string, RequestInit]>;
+    expect(calls[0]?.[0]).toBe("https://api.resend.com/contacts/reader%40example.com");
+    const sent = JSON.parse(String(calls[1]?.[1].body));
     expect(sent.to).toEqual(["reader@example.com"]);
     expect(sent.from).toContain("Luke @ The Platform Rewind");
     expect(sent.text).toContain("https://example.test/unsubscribe?n=arw&e=reader%40example.com&t=");
     expect(sent.text).toContain("&s=website");
+  });
+
+  it("does not email an address that is not a contact, with the identical response", async () => {
+    vi.stubEnv("RESEND_API_KEY", "re_test");
+    vi.stubEnv("CONFIRM_FROM", "Luke <hello@example.test>");
+    const contact = vi.fn(async () => new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", contact);
+    const known = await post(requestLinkPost, "/api/unsubscribe/request-link", { email: "known@example.com", newsletter: "rnr" });
+
+    const stranger = vi.fn(async (url: string) =>
+      String(url).includes("/contacts/") ? new Response('{"message":"not found"}', { status: 404 }) : new Response("{}", { status: 200 }),
+    );
+    vi.stubGlobal("fetch", stranger);
+    const unknown = await post(requestLinkPost, "/api/unsubscribe/request-link", { email: "stranger@example.com", newsletter: "rnr" });
+
+    expect(unknown.status).toBe(known.status);
+    expect(await unknown.text()).toBe(await known.text());
+    expect(stranger).toHaveBeenCalledTimes(1);
+    expect(String(stranger.mock.calls[0]?.[0])).toContain("/contacts/");
+    expect(contact).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not email when the contact lookup fails, same response", async () => {
+    vi.stubEnv("RESEND_API_KEY", "re_test");
+    vi.stubEnv("CONFIRM_FROM", "Luke <hello@example.test>");
+    const fetchSpy = vi.fn(async () => new Response("{}", { status: 500 }));
+    vi.stubGlobal("fetch", fetchSpy);
+    const response = await post(requestLinkPost, "/api/unsubscribe/request-link", { email: "maybe@example.com", newsletter: "rnr" });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ ok: true });
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("HTML-escapes the address in the link email", async () => {
+    vi.stubEnv("RESEND_API_KEY", "re_test");
+    vi.stubEnv("CONFIRM_FROM", "Luke <hello@example.test>");
+    const fetchSpy = vi.fn(async () => new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", fetchSpy);
+    const { sendUnsubscribeLinkEmail } = await import("@/lib/subscribe/unsubscribe-resend");
+    await sendUnsubscribeLinkEmail({ email: "a<b>&\"c'@example.com", newsletterName: "R&D <x>", link: 'https://x.test/?a=1&b="2"' });
+    const sent = JSON.parse(String((fetchSpy.mock.calls as unknown as Array<[string, RequestInit]>)[0]?.[1].body));
+    expect(sent.html).toContain("a&lt;b&gt;&amp;&quot;c&#39;@example.com");
+    expect(sent.html).toContain("R&amp;D &lt;x&gt;");
+    expect(sent.html).toContain('href="https://x.test/?a=1&amp;b=&quot;2&quot;"');
+    expect(sent.html).not.toContain("<b>");
+  });
+});
+
+describe("POST /api/unsubscribe/feedback replay", () => {
+  it("rejects a replayed feedback token", async () => {
+    const email = "replay@example.com";
+    const feedbackToken = signFeedbackToken(SECRET, email, "rnr");
+    const body = { email, newsletter: "rnr", source: "welcome", reason: "Too many emails", comment: "", feedbackToken };
+    const first = await post(feedbackPost, "/api/unsubscribe/feedback", body);
+    expect(first.status).toBe(200);
+    const second = await post(feedbackPost, "/api/unsubscribe/feedback", body);
+    expect(second.status).toBe(409);
+    expect(await second.json()).toMatchObject({ ok: false });
+    expect(notion.saveUnsubscribeFeedback).toHaveBeenCalledTimes(1);
   });
 });

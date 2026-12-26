@@ -3,7 +3,7 @@ import { isCrossSite, readCappedBody } from "@/lib/http/request";
 import { clientKey, createRateLimiter } from "@/lib/subscribe/rateLimit";
 import { siteUrl } from "@/lib/subscribe/site";
 import { NEWSLETTER_LABEL, parseUnsubscribeNewsletter } from "@/lib/subscribe/unsubscribe";
-import { sendUnsubscribeLinkEmail } from "@/lib/subscribe/unsubscribe-resend";
+import { resendContactExists, sendUnsubscribeLinkEmail } from "@/lib/subscribe/unsubscribe-resend";
 import { signUnsubscribeLinkToken, unsubscribeSecret } from "@/lib/subscribe/unsubscribe-token";
 
 const limiter = createRateLimiter({ windowMs: 10 * 60 * 1000, max: 4, maxKeys: 5000 });
@@ -48,6 +48,18 @@ export async function POST(request: Request) {
 
   const secret = unsubscribeSecret();
   if (!secret) return json({ ok: false, error: "Unsubscribe is not configured." }, 503);
+
+  // Only email existing contacts, so this form cannot be used to spam strangers.
+  // Same response either way, so it never reveals who is on the list.
+  const contact = await resendContactExists(email);
+  if (contact === "no") {
+    console.info(`[platform-rewind] unsubscribe link skipped for ${redactEmail(email)} (not a contact)`);
+    return json(SENT);
+  }
+  if (contact === "error") {
+    console.error(`[platform-rewind] unsubscribe contact lookup failed for ${redactEmail(email)}`);
+    return json(SENT);
+  }
 
   const token = signUnsubscribeLinkToken(secret, email, newsletter);
   const link = `${siteUrl()}/unsubscribe?n=${encodeURIComponent(newsletter)}&e=${encodeURIComponent(email)}&t=${encodeURIComponent(token)}&s=website`;

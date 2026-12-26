@@ -5,6 +5,8 @@ const layout = readFileSync(new URL("./layout.tsx", import.meta.url), "utf8");
 const nextConfig = readFileSync(new URL("../../next.config.ts", import.meta.url), "utf8");
 const posthogProvider = readFileSync(new URL("../components/PostHogProvider.tsx", import.meta.url), "utf8");
 const analytics = readFileSync(new URL("../lib/analytics.ts", import.meta.url), "utf8");
+const pixel = readFileSync(new URL("../components/RawlyticsScript.tsx", import.meta.url), "utf8");
+const proxySrc = readFileSync(new URL("../proxy.ts", import.meta.url), "utf8");
 
 const PIXEL_ORIGIN = "https://t.theplatformrewind.com";
 const PIXEL_SRC = `${PIXEL_ORIGIN}/t.js`;
@@ -15,10 +17,14 @@ describe("Rawlytics pixel in the root layout", () => {
     const body = layout.slice(layout.indexOf("<body"), layout.indexOf("</body>"));
 
     expect(head).toContain(`<link rel="preconnect" href="${PIXEL_ORIGIN}" />`);
-    expect(head).toContain(`<script async src="${PIXEL_SRC}" />`);
-    expect(head.indexOf(`rel="preconnect"`)).toBeLessThan(head.indexOf(PIXEL_SRC));
+    expect(head).toContain("<RawlyticsScript />");
+    expect(pixel).toContain(`<script async src="${PIXEL_SRC}" />`);
+    expect(pixel).not.toContain('"use client"');
+    expect(pixel).not.toContain("Suspense");
+    expect(head.indexOf(`rel="preconnect"`)).toBeLessThan(head.indexOf("<RawlyticsScript />"));
     expect(body).not.toContain(PIXEL_SRC);
     expect(layout).not.toContain("defer");
+    expect(pixel).not.toContain("defer");
     expect(layout).not.toContain("next/script");
     expect(layout).toContain("document.currentScript");
   });
@@ -26,6 +32,14 @@ describe("Rawlytics pixel in the root layout", () => {
   it("keeps PostHogProvider wrapping page children", () => {
     expect(layout).toContain("<PostHogProvider>{children}</PostHogProvider>");
     expect(layout).toContain('from "@/components/PostHogProvider"');
+  });
+});
+
+describe("Rawlytics pixel stays off unsubscribe", () => {
+  it("proxy stamps the path on every page and layout gate reads it", () => {
+    expect(proxySrc).toContain('headers.set(PATHNAME_HEADER, request.nextUrl.pathname)');
+    expect(proxySrc).toContain('"/((?!_next/static|_next/image|favicon.ico|icon.svg).*)"');
+    expect(pixel).toContain("analyticsScriptAllowed(pathname)");
   });
 });
 
