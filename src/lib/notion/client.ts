@@ -109,7 +109,7 @@ export async function createNotionPage(options: {
 
 export function notionConfig(
   env: NodeJS.ProcessEnv,
-  databaseKey: "NOTION_SCORE_LEADS_DB_ID" | "NOTION_WHATSAPP_APPS_DB_ID",
+  databaseKey: "NOTION_SCORE_LEADS_DB_ID" | "NOTION_WHATSAPP_APPS_DB_ID" | "NOTION_UNSUBSCRIBE_FEEDBACK_DB_ID",
 ): { token: string; databaseId: string } | null {
   const token = env.NOTION_API_KEY?.trim();
   const databaseId = env[databaseKey]?.trim();

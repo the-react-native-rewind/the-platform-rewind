@@ -52,6 +52,25 @@ describe("pushRawlyticsEvent", () => {
     vi.stubGlobal("window", undefined);
     expect(() => pushRawlyticsEvent("join_started")).not.toThrow();
   });
+
+  it("does not push join_completed; that event is recorded by the server webhook", () => {
+    window.dataLayer = [{ event: "page_view" }];
+    pushRawlyticsEvent("join_completed");
+    expect(window.dataLayer).toEqual([{ event: "page_view" }]);
+  });
+
+  it("still pushes the other join funnel events", () => {
+    pushRawlyticsEvent("join_started");
+    pushRawlyticsEvent("join_step_viewed", { step: "name", step_index: 1 });
+    pushRawlyticsEvent("join_step_completed", { step: "name", step_index: 1 });
+    pushRawlyticsEvent("join_submitted");
+    expect(window.dataLayer).toEqual([
+      { event: "join_started" },
+      { event: "join_step_viewed", step: "name", step_index: 1 },
+      { event: "join_step_completed", step: "name", step_index: 1 },
+      { event: "join_submitted" },
+    ]);
+  });
 });
 
 describe("captureEvent dual-write", () => {
@@ -65,5 +84,11 @@ describe("captureEvent dual-write", () => {
     captureEvent("join_step_completed", { step: "name", step_index: 1 });
     expect(ph.capture).toHaveBeenCalledWith("join_step_completed", { step: "name", step_index: 1 });
     expect(window.dataLayer).toEqual([{ event: "join_step_completed", step: "name", step_index: 1 }]);
+  });
+
+  it("still records join_completed in PostHog without pushing it to Rawlytics", () => {
+    captureEvent("join_completed");
+    expect(ph.capture).toHaveBeenCalledWith("join_completed", undefined);
+    expect(window.dataLayer).toBeUndefined();
   });
 });

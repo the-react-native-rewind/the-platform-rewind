@@ -54,11 +54,15 @@ export async function POST(request: Request) {
     return Response.json({ ok: false, error: "Could not save your application, please try again." }, { status: 502 });
   }
   // /join posts here. Record join_completed only after the application is saved.
+  // Rawlytics records this event from the webhook; the browser pixel skips it.
   try {
+    const visitor_id = fallbackDistinctId(parsed.email);
     await sendRawlyticsWebhook({
       event: "join_completed",
       path: "/join",
-      visitor_id: fallbackDistinctId(parsed.email),
+      visitor_id,
+      // Same applicant always hashes to the same id, so a retried webhook is one completion.
+      dedupe_key: `join_completed:${visitor_id}`,
     });
   } catch {
     // A webhook failure must not change the join response.
