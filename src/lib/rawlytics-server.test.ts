@@ -55,6 +55,52 @@ describe("sendRawlyticsWebhook", () => {
     });
   });
 
+  it("forwards an optional top-level dedupe_key", async () => {
+    vi.stubEnv("RAWLYTICS_WEBHOOK_SECRET", "rw_secret");
+    const fetchMock = vi.fn(async () => new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await sendRawlyticsWebhook({
+      event: "join_completed",
+      path: "/join",
+      visitor_id: "prw_deadbeef",
+      dedupe_key: "join_completed:prw_deadbeef",
+    });
+
+    expect(JSON.parse(String((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body))).toEqual({
+      event: "join_completed",
+      site_id: "theplatformrewind.com",
+      path: "/join",
+      visitor_id: "prw_deadbeef",
+      dedupe_key: "join_completed:prw_deadbeef",
+    });
+  });
+
+  it("forwards a newsletter_confirmed dedupe_key without an email", async () => {
+    vi.stubEnv("RAWLYTICS_WEBHOOK_SECRET", "rw_secret");
+    const fetchMock = vi.fn(async () => new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await sendRawlyticsWebhook({
+      event: "newsletter_confirmed",
+      path: "/confirmed",
+      visitor_id: "ph_visitor.1",
+      newsletter: "agentic",
+      dedupe_key: "newsletter_confirmed:prw_deadbeef:agentic",
+    });
+
+    const body = String((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body);
+    expect(body).not.toContain("@");
+    expect(JSON.parse(body)).toEqual({
+      event: "newsletter_confirmed",
+      site_id: "theplatformrewind.com",
+      path: "/confirmed",
+      visitor_id: "ph_visitor.1",
+      newsletter: "agentic",
+      dedupe_key: "newsletter_confirmed:prw_deadbeef:agentic",
+    });
+  });
+
   it("never includes a raw email", async () => {
     vi.stubEnv("RAWLYTICS_WEBHOOK_SECRET", "rw_secret");
     const fetchMock = vi.fn(async () => new Response("{}", { status: 200 }));

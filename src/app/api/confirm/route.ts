@@ -62,13 +62,17 @@ export async function POST(request: Request) {
   }
   const analytics = checked.analytics;
   // Keyed with CONFIRM_SECRET; without a browser id or a usable key the event is skipped.
-  const visitorId = analytics?.distinct_id || fallbackDistinctId(checked.email, secret ?? "");
+  // Confirmations are per newsletter. The keyed subscriber id lets a second click on
+  // the same link collapse even when the token carries a PostHog distinct id.
+  const subscriberId = fallbackDistinctId(checked.email, secret ?? "");
+  const visitorId = analytics?.distinct_id || subscriberId;
   if (visitorId) try {
     await sendRawlyticsWebhook({
       event: "newsletter_confirmed",
       path: "/confirmed",
       visitor_id: visitorId,
       newsletter: checked.newsletter,
+      ...(subscriberId ? { dedupe_key: `newsletter_confirmed:${subscriberId}:${checked.newsletter}` } : {}),
       ...(analytics?.utm_source ? { utm_source: analytics.utm_source } : {}),
       ...(analytics?.utm_medium ? { utm_medium: analytics.utm_medium } : {}),
       ...(analytics?.utm_campaign ? { utm_campaign: analytics.utm_campaign } : {}),

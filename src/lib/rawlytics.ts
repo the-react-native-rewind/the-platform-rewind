@@ -1,9 +1,15 @@
 /**
  * First-party Rawlytics dual-write. Pushes the same event names PostHog already
  * records onto `window.dataLayer` so `t.js` can pick them up. Never sends email.
+ *
+ * `join_completed` is recorded by the server webhook after `/api/group` writes
+ * the application. The pixel and the webhook hash visitors differently, so a
+ * client copy cannot be deduplicated. PostHog still receives `join_completed`
+ * through `captureEvent`.
  */
 
 const EMAIL_LIKE = /@/;
+const SERVER_ONLY_EVENTS = new Set(["join_completed"]);
 
 type DataLayerEntry = Record<string, unknown> & { event?: string };
 
@@ -27,6 +33,7 @@ function withoutPii(properties?: Record<string, unknown>): Record<string, unknow
 /** Push `{ event, ...props }` for the Rawlytics pixel. No-op during SSR. */
 export function pushRawlyticsEvent(event: string, properties?: Record<string, unknown>): void {
   if (typeof window === "undefined") return;
+  if (SERVER_ONLY_EVENTS.has(event)) return;
   try {
     window.dataLayer = window.dataLayer || [];
     window.dataLayer.push({ event, ...withoutPii(properties) });
