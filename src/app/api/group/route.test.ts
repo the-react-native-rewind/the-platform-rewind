@@ -84,6 +84,19 @@ describe("POST /api/group", () => {
     expect(other).not.toBe(id);
   });
 
+  it("builds dedupe_key from the same CONFIRM_SECRET-keyed id, never a plain email hash", async () => {
+    const { createHash } = await import("node:crypto");
+    await post(valid);
+    const first = (rawlytics.sendRawlyticsWebhook.mock.calls[0] as unknown as [{ visitor_id: string; dedupe_key: string }])[0];
+    expect(first.dedupe_key).toBe("join_completed:" + first.visitor_id);
+    const plain = createHash("sha256").update("ada@example.com").digest("hex");
+    expect(first.dedupe_key).not.toContain(plain.slice(0, 32));
+    vi.stubEnv("CONFIRM_SECRET", "another-secret");
+    await post(valid);
+    const second = (rawlytics.sendRawlyticsWebhook.mock.calls[1] as unknown as [{ dedupe_key: string }])[0];
+    expect(second.dedupe_key).not.toBe(first.dedupe_key);
+  });
+
   it("skips join_completed without CONFIRM_SECRET but still saves the application", async () => {
     vi.stubEnv("CONFIRM_SECRET", "");
     const response = await post(valid);
