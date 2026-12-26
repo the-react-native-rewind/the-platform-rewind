@@ -9,6 +9,8 @@ export type RawlyticsWebhookInput = {
   event: string;
   path: string;
   visitor_id: string;
+  /** Optional idempotency key. Rawlytics ignores a repeat of the same value. */
+  dedupe_key?: string;
   [key: string]: unknown;
 };
 

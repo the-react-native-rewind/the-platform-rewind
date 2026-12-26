@@ -5,6 +5,7 @@ import { providerRequest, ProviderRequestError, readProviderMessage } from "@/li
 import { createRateLimiter } from "@/lib/subscribe/rateLimit";
 import { siteUrl } from "@/lib/subscribe/site";
 import type { AdapterOutcome } from "@/lib/subscribe/types";
+import { contactUnsubscribeToken, unsubscribeSecret } from "@/lib/subscribe/unsubscribe-token";
 
 function bearer(token: string): HeadersInit {
   return {
@@ -142,11 +143,41 @@ export async function confirmResendContact(id: NewsletterId, email: string): Pro
   }
 }
 
+function unsubscribeTokenProperties(email: string): { unsubscribe_token: string } | null {
+  const secret = unsubscribeSecret();
+  if (!secret) return null;
+  return { unsubscribe_token: contactUnsubscribeToken(secret, email) };
+}
+
+/**
+ * Existing contacts keep whatever properties they already had. Stamp the token
+ * after they join the segment, and never fail the confirmation if Resend rejects it.
+ */
+async function stampUnsubscribeToken(
+  apiKey: string,
+  email: string,
+  properties: { unsubscribe_token: string },
+): Promise<void> {
+  try {
+    const patched = await providerRequest(`https://api.resend.com/contacts/${encodeURIComponent(email)}`, {
+      method: "PATCH",
+      headers: bearer(apiKey),
+      body: JSON.stringify({ properties }),
+    });
+    if (patched.status < 200 || patched.status >= 300) {
+      console.warn("[platform-rewind] Resend could not stamp unsubscribe_token on an existing contact");
+    }
+  } catch {
+    console.warn("[platform-rewind] Resend could not stamp unsubscribe_token on an existing contact");
+  }
+}
+
 async function createResendContact(
   apiKey: string,
   email: string,
   segmentId: string,
 ): Promise<AdapterOutcome> {
+  const properties = unsubscribeTokenProperties(email);
   const created = await providerRequest("https://api.resend.com/contacts", {
     method: "POST",
     headers: bearer(apiKey),
@@ -154,6 +185,7 @@ async function createResendContact(
       email,
       unsubscribed: false,
       segments: [{ id: segmentId }],
+      ...(properties ? { properties } : {}),
     }),
   });
 
@@ -167,6 +199,7 @@ async function createResendContact(
       { method: "POST", headers: bearer(apiKey) },
     );
     if (added.status >= 200 && added.status < 300) {
+      if (properties) await stampUnsubscribeToken(apiKey, email, properties);
       return { configured: true, ok: true };
     }
     return {

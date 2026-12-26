@@ -26,12 +26,18 @@ export const viewport: Viewport = {
   viewportFit: "cover",
 };
 
+export const instant = false;
+
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" className={`${terminal.variable} ${pixel.variable} ${marker.variable}`}>
+      <head>
+        <link rel="preconnect" href="https://t.theplatformrewind.com" />
+        {/* Parser-inserted so t.js can read document.currentScript. */}
+        <RawlyticsScript />
+      </head>
       <body>
         <PostHogProvider>{children}</PostHogProvider>
-        <RawlyticsScript />
       </body>
     </html>
   );
