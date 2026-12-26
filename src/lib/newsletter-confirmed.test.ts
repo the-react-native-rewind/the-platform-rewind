@@ -32,6 +32,7 @@ beforeEach(() => {
   vi.stubEnv("NEXT_PUBLIC_POSTHOG_KEY", "");
   vi.stubEnv("NEXT_PUBLIC_POSTHOG_HOST", "");
   vi.stubEnv("NEXT_PUBLIC_SITE_ID", "");
+  vi.stubEnv("CONFIRM_SECRET", "");
 });
 
 describe("newsletter_confirmed", () => {
@@ -93,24 +94,52 @@ describe("newsletter_confirmed", () => {
     expect(encoded).not.toContain("@");
   });
 
-  it("hashes a fallback distinct id when the token has none", async () => {
+  it("uses a keyed HMAC fallback distinct id when the token has none", async () => {
     vi.stubEnv("NEXT_PUBLIC_POSTHOG_KEY", "phc_test");
+    vi.stubEnv("CONFIRM_SECRET", "secret-one");
     await captureNewsletterConfirmed({
       email: EMAIL,
       newsletter: "react-native",
       analytics: { ref_host: "news.ycombinator.com" },
     });
     const event = ph.capture.mock.calls[0][0];
-    expect(event.distinctId).toBe(fallbackDistinctId(EMAIL));
-    expect(event.distinctId).toBe(`prw_${createHash("sha256").update(EMAIL.toLowerCase()).digest("hex").slice(0, 16)}`);
+    expect(event.distinctId).toBe(fallbackDistinctId(EMAIL, "secret-one"));
+    const plain = createHash("sha256").update(EMAIL.toLowerCase()).digest("hex");
+    expect(event.distinctId).not.toContain(plain.slice(0, 16));
+    expect(event.uuid).not.toBe(deterministicUuid(`prw-confirm-${EMAIL.toLowerCase()}-react-native`));
     expect(event.properties.utm_source).toBe("referral");
     expect(event.properties.issue).toBeUndefined();
     expect(ph.options[0]?.host).toBe("https://eu.i.posthog.com");
     expect(JSON.stringify(event)).not.toContain("@");
   });
 
+  it("gives different fallback ids for different secrets", () => {
+    const one = fallbackDistinctId(EMAIL, "secret-one");
+    const two = fallbackDistinctId(EMAIL, "secret-two");
+    expect(one).toMatch(/^prw_[0-9a-f]{32}$/);
+    expect(two).not.toBe(one);
+    expect(fallbackDistinctId(" reader@example.com ", "secret-one")).toBe(one);
+  });
+
+  it("skips the server event without a browser id or a secret", async () => {
+    vi.stubEnv("NEXT_PUBLIC_POSTHOG_KEY", "phc_test");
+    expect(fallbackDistinctId(EMAIL, "")).toBeNull();
+    await expect(
+      captureNewsletterConfirmed({ email: EMAIL, newsletter: "agentic", analytics: { ref_host: "x.com" } }),
+    ).resolves.toBeUndefined();
+    expect(ph.capture).not.toHaveBeenCalled();
+    expect(ph.keys).toHaveLength(0);
+  });
+
+  it("still uses the browser id when there is no secret", async () => {
+    vi.stubEnv("NEXT_PUBLIC_POSTHOG_KEY", "phc_test");
+    await captureNewsletterConfirmed({ email: EMAIL, newsletter: "agentic", analytics: { distinct_id: "browser-123" } });
+    expect(ph.capture.mock.calls[0][0].distinctId).toBe("browser-123");
+  });
+
   it("shuts the client down when capture throws", async () => {
     vi.stubEnv("NEXT_PUBLIC_POSTHOG_KEY", "phc_test");
+    vi.stubEnv("CONFIRM_SECRET", "secret-one");
     ph.capture.mockImplementationOnce(() => {
       throw new Error("posthog down");
     });

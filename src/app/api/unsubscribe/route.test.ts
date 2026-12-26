@@ -183,6 +183,42 @@ describe("POST /api/unsubscribe/feedback", () => {
     expect(event).not.toHaveProperty("email");
     expect(event).not.toHaveProperty("comment");
   });
+
+  async function sendFeedback(email: string) {
+    return post(feedbackPost, "/api/unsubscribe/feedback", {
+      email,
+      newsletter: "rnr",
+      source: "welcome",
+      reason: "Too many emails",
+      feedbackToken: signFeedbackToken(SECRET, email, "rnr"),
+    });
+  }
+
+  it("keys the Rawlytics visitor id with CONFIRM_SECRET, never a plain email hash", async () => {
+    const { createHash } = await import("node:crypto");
+    const email = "reader@example.com";
+    vi.stubEnv("UNSUBSCRIBE_TOKEN_SECRET", SECRET);
+    expect((await sendFeedback(email)).status).toBe(200);
+    const first = String(rawlytics.sendRawlyticsWebhook.mock.calls[0]?.[0]?.visitor_id);
+    expect(first).toMatch(/^prw_[0-9a-f]{32}$/);
+    const plain = createHash("sha256").update(email).digest("hex");
+    expect(first).not.toContain(plain.slice(0, 32));
+    vi.stubEnv("CONFIRM_SECRET", "another-confirm-secret");
+    expect((await sendFeedback(email)).status).toBe(200);
+    const second = String(rawlytics.sendRawlyticsWebhook.mock.calls[1]?.[0]?.visitor_id);
+    expect(second).toMatch(/^prw_[0-9a-f]{32}$/);
+    expect(second).not.toBe(first);
+  });
+
+  it("skips the Rawlytics event without CONFIRM_SECRET but still saves the feedback", async () => {
+    vi.stubEnv("UNSUBSCRIBE_TOKEN_SECRET", SECRET);
+    vi.stubEnv("CONFIRM_SECRET", "");
+    const response = await sendFeedback("reader@example.com");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true });
+    expect(notion.saveUnsubscribeFeedback).toHaveBeenCalledTimes(1);
+    expect(rawlytics.sendRawlyticsWebhook).not.toHaveBeenCalled();
+  });
 });
 
 describe("POST /api/unsubscribe/request-link", () => {
