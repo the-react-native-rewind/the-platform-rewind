@@ -59,6 +59,10 @@ const nextConfig: NextConfig = {
   partialPrefetching: true,
   // `next dev` blocks dev assets from 127.0.0.1 unless this host is listed.
   allowedDevOrigins: ["127.0.0.1"],
+  outputFileTracingIncludes: {
+    "/blog": ["./content/blog/**/*"],
+    "/blog/[slug]": ["./content/blog/**/*"],
+  },
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },

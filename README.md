@@ -102,6 +102,24 @@ put a PNG sprite sheet in `public/sprites/` and list it in `public/sprites/manif
 
 Draw at 1× with no anti-aliasing and a transparent background. The game scales by whole numbers.
 
+## The blog
+
+`/blog` is a Markdown section. Posts live in `content/blog/` as `.md` files with YAML frontmatter:
+
+```md
+---
+title: A clear title
+date: 2026-12-18
+category: Practice
+excerpt: One or two sentences for the index.
+description: Optional. Used for the page description and Open Graph. Falls back to the excerpt.
+---
+
+Write the article in Markdown. Headings, lists, blockquotes, links, inline code and fenced code blocks are supported.
+```
+
+The loader in `src/lib/blog.ts` reads those files, sorts by date, estimates reading time, and feeds `generateStaticParams` plus per-post metadata. Add a new file, keep the slug as the filename, and the index and article routes pick it up on the next build.
+
 ## Setup
 
 ```bash
