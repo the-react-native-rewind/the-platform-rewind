@@ -6,7 +6,7 @@ import { contactUnsubscribeToken } from "@/lib/subscribe/unsubscribe-token";
 
 const confirmed = vi.hoisted(() => ({
   captureNewsletterConfirmed: vi.fn(async () => undefined),
-  fallbackDistinctId: (email: string) => `prw_${email.trim().toLowerCase().slice(0, 4)}`,
+  fallbackDistinctId: vi.fn((email: string, secret: string) => (secret ? `prw_${email.trim().toLowerCase().slice(0, 4)}` : null)),
 }));
 
 const rawlytics = vi.hoisted(() => ({
@@ -385,6 +385,19 @@ describe("/api/confirm", () => {
       dedupe_key: "newsletter_confirmed:prw_read:agentic",
     });
     expect(JSON.stringify(rawlytics.sendRawlyticsWebhook.mock.calls)).not.toContain("reader@example.com");
+  });
+
+  it("builds the newsletter_confirmed visitor fallback and dedupe_key from the CONFIRM_SECRET-keyed id", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 200 })));
+    confirmed.fallbackDistinctId.mockClear();
+    await press(signConfirmToken(secret, "reader@example.com", "agentic"));
+    expect(confirmed.fallbackDistinctId).toHaveBeenCalled();
+    for (const call of confirmed.fallbackDistinctId.mock.calls as unknown as [string, string][]) {
+      expect(call[1]).toBe(secret);
+    }
+    const event = (rawlytics.sendRawlyticsWebhook.mock.calls as unknown as [Record<string, unknown>][])[0]?.[0] ?? {};
+    expect(String(event.dedupe_key)).toBe("newsletter_confirmed:prw_read:agentic");
+    expect(JSON.stringify(event)).not.toContain("reader@example.com");
   });
 
   it("uses a different newsletter_confirmed dedupe_key for each newsletter", async () => {

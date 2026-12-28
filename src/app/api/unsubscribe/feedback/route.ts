@@ -67,11 +67,13 @@ export async function POST(request: Request) {
   });
   console.info(`[platform-rewind] unsubscribe feedback for ${redactEmail(email)} notion ${notion}`);
 
-  try {
+  // Keyed with CONFIRM_SECRET; skipped without it rather than hashing the address unkeyed.
+  const visitorId = fallbackDistinctId(email, process.env.CONFIRM_SECRET?.trim() ?? "");
+  if (visitorId) try {
     await sendRawlyticsWebhook({
       event: "unsubscribe_feedback",
       path: "/unsubscribe",
-      visitor_id: fallbackDistinctId(email),
+      visitor_id: visitorId,
       reason,
       newsletter,
       source,

@@ -45,15 +45,16 @@ export async function POST(request: Request) {
   console.info(`[platform-rewind] group form saved for ${redactEmail(parsed.email)} notion ${notion}`);
   // /join posts here. Record join_completed after the application write.
   // Rawlytics records this event from the webhook; the browser pixel skips it.
-  if (notion !== "failed") {
+  // Keyed with CONFIRM_SECRET; skipped without it rather than hashing the address unkeyed.
+  const visitorId = fallbackDistinctId(parsed.email, process.env.CONFIRM_SECRET?.trim() ?? "");
+  if (notion !== "failed" && visitorId) {
     try {
-      const visitor_id = fallbackDistinctId(parsed.email);
       await sendRawlyticsWebhook({
         event: "join_completed",
         path: "/join",
-        visitor_id,
+        visitor_id: visitorId,
         // Same applicant always hashes to the same id, so a retried webhook is one completion.
-        dedupe_key: `join_completed:${visitor_id}`,
+        dedupe_key: `join_completed:${visitorId}`,
       });
     } catch {
       // A webhook failure must not change the join response.

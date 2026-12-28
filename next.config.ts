@@ -3,7 +3,7 @@ import type { NextConfig } from "next";
 const isDev = process.env.NODE_ENV !== "production";
 
 function posthogCspHosts(): string {
-  const hosts = ["https://*.posthog.com"];
+  const hosts = ["https://eu.i.posthog.com", "https://eu-assets.i.posthog.com"];
   const customHost = process.env.NEXT_PUBLIC_POSTHOG_HOST?.trim();
   if (!customHost) return hosts.join(" ");
   try {
@@ -12,7 +12,7 @@ function posthogCspHosts(): string {
       hosts.push(origin);
     }
   } catch {
-    // Ignore a malformed host; the default PostHog wildcard still applies.
+    // Ignore a malformed host; the default EU PostHog hosts still apply.
   }
   return hosts.join(" ");
 }
