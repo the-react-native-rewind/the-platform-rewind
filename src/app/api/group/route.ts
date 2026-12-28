@@ -42,22 +42,30 @@ export async function POST(request: Request) {
   }
 
   const notion = await saveWhatsAppApplication(parsed);
-  console.info(`[platform-rewind] group form saved for ${redactEmail(parsed.email)} notion ${notion}`);
-  // /join posts here. Record join_completed after the application write.
+  if (notion !== "saved") {
+    console.error(`[platform-rewind] group form NOT saved for ${redactEmail(parsed.email)} notion ${notion}`);
+  } else {
+    console.info(`[platform-rewind] group form saved for ${redactEmail(parsed.email)} notion ${notion}`);
+  }
+  if (notion === "skipped") {
+    return Response.json({ ok: false, error: "Applications are paused, try again later." }, { status: 503 });
+  }
+  if (notion === "failed") {
+    return Response.json({ ok: false, error: "Could not save your application, please try again." }, { status: 502 });
+  }
+  // /join posts here. Record join_completed only after the application is saved.
   // Rawlytics records this event from the webhook; the browser pixel skips it.
-  if (notion !== "failed") {
-    try {
-      const visitor_id = fallbackDistinctId(parsed.email);
-      await sendRawlyticsWebhook({
-        event: "join_completed",
-        path: "/join",
-        visitor_id,
-        // Same applicant always hashes to the same id, so a retried webhook is one completion.
-        dedupe_key: `join_completed:${visitor_id}`,
-      });
-    } catch {
-      // A webhook failure must not change the join response.
-    }
+  try {
+    const visitor_id = fallbackDistinctId(parsed.email);
+    await sendRawlyticsWebhook({
+      event: "join_completed",
+      path: "/join",
+      visitor_id,
+      // Same applicant always hashes to the same id, so a retried webhook is one completion.
+      dedupe_key: `join_completed:${visitor_id}`,
+    });
+  } catch {
+    // A webhook failure must not change the join response.
   }
   return Response.json({ ok: true, email: parsed.email });
 }

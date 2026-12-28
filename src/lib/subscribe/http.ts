@@ -8,11 +8,12 @@ export class ProviderRequestError extends Error {
 export async function providerRequest(
   url: string,
   init: RequestInit,
+  timeoutMs = 12_000,
 ): Promise<{ status: number; text: string }> {
   try {
     const response = await fetch(url, {
       ...init,
-      signal: AbortSignal.timeout(12_000),
+      signal: AbortSignal.timeout(Math.max(1, Math.min(timeoutMs, 12_000))),
     });
     const text = await response.text();
     return { status: response.status, text };

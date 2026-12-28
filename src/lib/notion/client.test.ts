@@ -8,7 +8,8 @@ describe("createNotionPage", () => {
   });
 
   it("resolves the data source, then creates the page", async () => {
-    const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => {
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      void init;
       if (String(url).includes("/databases/")) {
         return new Response(JSON.stringify({ data_sources: [{ id: "source-1" }] }), { status: 200 });
       }
@@ -58,5 +59,23 @@ describe("createNotionPage", () => {
       }),
     ).resolves.toBe("failed");
     expect(error).toHaveBeenCalled();
+  });
+
+  it("caps the whole write at the total deadline", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    let now = 1_000_000;
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+    const fetchMock = vi.fn(async (url: string) => {
+      now += 11_000;
+      if (String(url).includes("/databases/")) {
+        return new Response(JSON.stringify({ data_sources: [{ id: "source-9" }] }), { status: 200 });
+      }
+      return new Response("{}", { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(
+      createNotionPage({ token: "t", databaseId: "db-deadline", properties: {}, label: "score lead" }),
+    ).resolves.toBe("failed");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

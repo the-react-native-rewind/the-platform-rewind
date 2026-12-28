@@ -52,6 +52,7 @@ beforeEach(() => {
   rawlytics.sendRawlyticsWebhook.mockReset();
   rawlytics.sendRawlyticsWebhook.mockResolvedValue(undefined);
   vi.spyOn(console, "info").mockImplementation(() => {});
+  vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
 afterEach(() => {
@@ -80,11 +81,29 @@ describe("POST /api/group", () => {
     expect(rawlytics.sendRawlyticsWebhook).not.toHaveBeenCalled();
   });
 
-  it("does not record join_completed when the Notion write fails", async () => {
+  it("returns 502 without upstream detail and records nothing when the Notion write fails", async () => {
     notion.saveWhatsAppApplication.mockResolvedValueOnce("failed");
     const response = await post(valid);
-    expect(response.status).toBe(200);
+    expect(response.status).toBe(502);
+    const text = await response.text();
+    expect(JSON.parse(text)).toEqual({ ok: false, error: "Could not save your application, please try again." });
+    expect(text).not.toContain("ada@example.com");
+    expect(console.error).toHaveBeenCalled();
     expect(rawlytics.sendRawlyticsWebhook).not.toHaveBeenCalled();
+  });
+
+  it("returns 503, not ok, and records nothing when Notion is not configured", async () => {
+    notion.saveWhatsAppApplication.mockResolvedValueOnce("skipped");
+    const response = await post(valid);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ ok: false });
+    expect(rawlytics.sendRawlyticsWebhook).not.toHaveBeenCalled();
+  });
+
+  it("rejects an invalid application without saving", async () => {
+    const response = await post({ ...valid, email: "nope" });
+    expect(response.status).toBe(400);
+    expect(notion.saveWhatsAppApplication).not.toHaveBeenCalled();
   });
 
   it("still answers ok when the Rawlytics webhook throws", async () => {

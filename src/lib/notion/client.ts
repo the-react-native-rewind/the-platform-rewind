@@ -15,14 +15,23 @@ function notionHeaders(token: string): HeadersInit {
   };
 }
 
-async function notionRequest(token: string, path: string, init: RequestInit = {}) {
-  return providerRequest(`https://api.notion.com/v1/${path}`, {
-    ...init,
-    headers: {
-      ...notionHeaders(token),
-      ...(init.headers ?? {}),
+/** Total budget for one page write, across the up to 3 sequential Notion calls. */
+export const NOTION_TOTAL_DEADLINE_MS = 10_000;
+
+async function notionRequest(token: string, path: string, init: RequestInit, deadline: number) {
+  const remaining = deadline - Date.now();
+  if (remaining <= 0) throw new Error("Notion did not respond in time.");
+  return providerRequest(
+    `https://api.notion.com/v1/${path}`,
+    {
+      ...init,
+      headers: {
+        ...notionHeaders(token),
+        ...(init.headers ?? {}),
+      },
     },
-  });
+    remaining,
+  );
 }
 
 function parseJson(text: string): Record<string, unknown> | null {
@@ -34,11 +43,11 @@ function parseJson(text: string): Record<string, unknown> | null {
   }
 }
 
-async function resolveDataSourceId(token: string, databaseId: string): Promise<string | null> {
+async function resolveDataSourceId(token: string, databaseId: string, deadline: number): Promise<string | null> {
   const cached = dataSourceIds.get(databaseId);
   if (cached) return cached;
 
-  const database = await notionRequest(token, `databases/${databaseId}`, { method: "GET" });
+  const database = await notionRequest(token, `databases/${databaseId}`, { method: "GET" }, deadline);
   if (database.status >= 200 && database.status < 300) {
     const body = parseJson(database.text);
     const sources = Array.isArray(body?.data_sources) ? body.data_sources : [];
@@ -50,7 +59,7 @@ async function resolveDataSourceId(token: string, databaseId: string): Promise<s
     }
   }
 
-  const source = await notionRequest(token, `data_sources/${databaseId}`, { method: "GET" });
+  const source = await notionRequest(token, `data_sources/${databaseId}`, { method: "GET" }, deadline);
   if (source.status >= 200 && source.status < 300) {
     dataSourceIds.set(databaseId, databaseId);
     return databaseId;
@@ -70,8 +79,9 @@ export async function createNotionPage(options: {
   properties: NotionProperties;
   label: string;
 }): Promise<NotionWriteResult> {
+  const deadline = Date.now() + NOTION_TOTAL_DEADLINE_MS;
   try {
-    const dataSourceId = await resolveDataSourceId(options.token, options.databaseId);
+    const dataSourceId = await resolveDataSourceId(options.token, options.databaseId, deadline);
     if (!dataSourceId) return "failed";
 
     const created = await notionRequest(options.token, "pages", {
@@ -80,7 +90,7 @@ export async function createNotionPage(options: {
         parent: { type: "data_source_id", data_source_id: dataSourceId },
         properties: options.properties,
       }),
-    });
+    }, deadline);
 
     if (created.status >= 200 && created.status < 300) return "saved";
 
