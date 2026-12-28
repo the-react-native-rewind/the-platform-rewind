@@ -3843,13 +3843,27 @@ input.bye-gone-box {
   pointer-events: none;
 }
 
+.privacy-scene-mobile {
+  display: none;
+}
+
+@media (max-width: 719px) {
+  .privacy-scene-desktop {
+    display: none;
+  }
+
+  .privacy-scene-mobile {
+    display: block;
+  }
+}
+
 .privacy-panel {
   position: relative;
   z-index: 1;
   max-width: 720px;
   margin: 0 auto;
   padding: 48px 24px 80px;
-  background: linear-gradient(180deg, rgba(5, 7, 10, 0.42), rgba(5, 7, 10, 0.78) 18%, rgba(5, 7, 10, 0.86));
+  background: linear-gradient(180deg, rgba(5, 7, 10, 0.18), rgba(5, 7, 10, 0.46) 16%, rgba(5, 7, 10, 0.58));
 }
 
 .privacy-brand {
