@@ -1,9 +1,9 @@
 import "server-only";
+import { sanitizeRawlyticsProps } from "@/lib/rawlytics-privacy";
 
 const WEBHOOK_URL = "https://t.theplatformrewind.com/webhook";
 const SITE_ID = "theplatformrewind.com";
 const TIMEOUT_MS = 2000;
-const EMAIL_LIKE = /@/;
 
 export type RawlyticsWebhookInput = {
   event: string;
@@ -20,18 +20,22 @@ function runtimeEnv(name: string): string {
 }
 
 function safeProps(input: RawlyticsWebhookInput): Record<string, unknown> {
+  const cleaned = sanitizeRawlyticsProps({
+    path: input.path,
+    visitor_id: input.visitor_id,
+  });
   const body: Record<string, unknown> = {
     event: input.event,
     site_id: SITE_ID,
-    path: input.path,
-    visitor_id: input.visitor_id,
+    path: typeof cleaned.path === "string" ? cleaned.path : "/",
+    visitor_id: typeof cleaned.visitor_id === "string" ? cleaned.visitor_id : "anonymous",
   };
-  for (const [key, value] of Object.entries(input)) {
-    if (key === "event" || key === "path" || key === "visitor_id" || key === "site_id") continue;
-    if (key === "email") continue;
-    if (typeof value === "string" && EMAIL_LIKE.test(value)) continue;
-    body[key] = value;
-  }
+  const rest: Record<string, unknown> = { ...input };
+  delete rest.event;
+  delete rest.path;
+  delete rest.visitor_id;
+  delete rest.site_id;
+  Object.assign(body, sanitizeRawlyticsProps(rest));
   return body;
 }
 

@@ -6,18 +6,17 @@ import { captureEvent, initPostHog, isPostHogConfigured } from "@/lib/analytics"
 
 function PostHogPageView() {
   const pathname = usePathname();
-  const searchParams = useSearchParams();
+  const search = useSearchParams().toString();
 
   useEffect(() => {
     if (!isPostHogConfigured()) return;
     initPostHog();
     if (!pathname) return;
 
-    let url = window.origin + pathname;
-    const search = searchParams.toString();
-    if (search) url += `?${search}`;
-    captureEvent("$pageview", { $current_url: url });
-  }, [pathname, searchParams]);
+    // Pathname only: unsubscribe and confirm links carry an email and a token
+    // in the query string, and captureEvent also writes to Rawlytics.
+    captureEvent("$pageview", { $current_url: window.origin + pathname });
+  }, [pathname, search]);
 
   return null;
 }

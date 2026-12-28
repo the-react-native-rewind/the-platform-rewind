@@ -48,6 +48,28 @@ describe("pushRawlyticsEvent", () => {
     expect(JSON.stringify(window.dataLayer)).not.toContain("@");
   });
 
+  it("strips query strings and encoded emails from page URLs", () => {
+    pushRawlyticsEvent("$pageview", {
+      $current_url: "https://theplatformrewind.com/unsubscribe?n=rnr&e=reader%40example.com&t=raw-token",
+    });
+    expect(window.dataLayer).toEqual([
+      { event: "$pageview", $current_url: "https://theplatformrewind.com/unsubscribe" },
+    ]);
+    expect(JSON.stringify(window.dataLayer)).not.toContain("raw-token");
+    expect(JSON.stringify(window.dataLayer)).not.toContain("reader");
+  });
+
+  it("drops names, phones, free-text answers, and raw tokens", () => {
+    pushRawlyticsEvent("score_submitted", {
+      firstName: "Ada",
+      phone: "+44 7700 900123",
+      token: "abc123",
+      comment: "Please slow down",
+      step: "capture",
+    });
+    expect(window.dataLayer).toEqual([{ event: "score_submitted", step: "capture" }]);
+  });
+
   it("is a no-op during SSR", () => {
     vi.stubGlobal("window", undefined);
     expect(() => pushRawlyticsEvent("join_started")).not.toThrow();

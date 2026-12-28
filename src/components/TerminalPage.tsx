@@ -14,6 +14,11 @@ export function TerminalPage({ title, children, back = true }: { title: string; 
             <Link href="/">Back to the room</Link>
           </p>
         )}
+        <p>
+          <Link href="/privacy" className="site-privacy">
+            Privacy
+          </Link>
+        </p>
       </div>
     </main>
   );

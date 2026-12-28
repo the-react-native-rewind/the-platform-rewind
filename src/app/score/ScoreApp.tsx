@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { SoundToggle } from "@/game/SoundToggle";
 import { sound } from "@/game/sound";
@@ -605,6 +606,9 @@ export function ScoreApp() {
           </button>
         </section>
       ) : null}
+      <Link href="/privacy" className="lead-privacy">
+        Privacy
+      </Link>
     </div>
   );
 }

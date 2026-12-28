@@ -13,6 +13,9 @@ export default function HomePage() {
               <a href="https://thereactnativerewind.com">The React Native Rewind</a> ·{" "}
               <a href="https://theagenticrewind.com">The Agentic Rewind</a>
             </p>
+            <p>
+              <a href="/privacy">Privacy</a>
+            </p>
           </div>
         </div>
       </noscript>
