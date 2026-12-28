@@ -6,6 +6,7 @@ export function BlogShell({ children }: { children: ReactNode }) {
   return (
     <div className="blog-app">
       <HallwayBackdrop />
+      <div className="blog-veil" aria-hidden="true" />
       <div className="blog-stage">
         <header className="blog-top">
           <Link href="/" className="blog-brand">
