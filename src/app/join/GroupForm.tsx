@@ -543,6 +543,9 @@ export function GroupForm() {
           </div>
         ) : null}
       </form>
+      <Link href="/privacy" className="lead-privacy">
+        Privacy
+      </Link>
     </div>
   );
 }

@@ -101,6 +101,35 @@ describe("sendRawlyticsWebhook", () => {
     });
   });
 
+  it("strips query strings, names, phones, and raw tokens", async () => {
+    vi.stubEnv("RAWLYTICS_WEBHOOK_SECRET", "rw_secret");
+    const fetchMock = vi.fn(async () => new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await sendRawlyticsWebhook({
+      event: "newsletter_confirmed",
+      path: "/confirmed?token=raw-token",
+      visitor_id: "prw_deadbeef",
+      name: "Ada",
+      phone: "07700900123",
+      comment: "Please slow down",
+      landing_path: "/unsubscribe?e=reader%40example.com&t=raw-token",
+    });
+
+    const body = String((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body);
+    expect(body).not.toContain("raw-token");
+    expect(body).not.toContain("Ada");
+    expect(body).not.toContain("07700900123");
+    expect(body).not.toContain("Please slow down");
+    expect(JSON.parse(body)).toEqual({
+      event: "newsletter_confirmed",
+      site_id: "theplatformrewind.com",
+      path: "/confirmed",
+      visitor_id: "prw_deadbeef",
+      landing_path: "/unsubscribe",
+    });
+  });
+
   it("never includes a raw email", async () => {
     vi.stubEnv("RAWLYTICS_WEBHOOK_SECRET", "rw_secret");
     const fetchMock = vi.fn(async () => new Response("{}", { status: 200 }));

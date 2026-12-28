@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import Link from "next/link";
 import { redeemLink } from "@/game/api";
 import { Corkboard } from "@/game/Corkboard";
 import { skipsIntro, wantsIntroReplay } from "@/game/arrival";
@@ -519,12 +520,18 @@ export function Game() {
             {game.foundLog && <span className="hud-log">+ LOG 000</span>}
           </p>
           <SoundToggle />
+          <Link href="/privacy" className="hud-privacy">
+            Privacy
+          </Link>
           {subscribeButton}
         </header>
       )}
 
       {(phase === "intro" || phase === "zoom-in") && <div className="hud hud-bare">
           <SoundToggle />
+          <Link href="/privacy" className="hud-privacy">
+            Privacy
+          </Link>
           {subscribeButton}
         </div>}
 
