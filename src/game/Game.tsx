@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import Link from "next/link";
 import { redeemLink } from "@/game/api";
 import { Corkboard } from "@/game/Corkboard";
 import { skipsIntro, wantsIntroReplay } from "@/game/arrival";
@@ -505,7 +506,12 @@ export function Game() {
 
       {(phase === "room" || phase === "zoom-out") && (
         <header className="hud">
-          <p className="hud-brand">The Platform Rewind{mapId === "chamber" ? " · under the floor" : ""}</p>
+          <p className="hud-brand">
+            The Platform Rewind{mapId === "chamber" ? " · under the floor" : ""}
+            <Link href="/blog" className="hud-blog">
+              Blog
+            </Link>
+          </p>
           <p className="hud-shards" aria-label={`${game.shards.length} of 6 shards${game.foundLog ? ", and LOG 000" : ""}`}>
             <span className="hud-gems" aria-hidden="true">
               {SHARDS.map((shard) => (

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Game } from "@/game/Game";
 
 export default function HomePage() {
@@ -12,6 +13,8 @@ export default function HomePage() {
             <p>
               <a href="https://thereactnativerewind.com">The React Native Rewind</a> ·{" "}
               <a href="https://theagenticrewind.com">The Agentic Rewind</a>
+              {" · "}
+              <Link href="/blog">Blog</Link>
             </p>
           </div>
         </div>

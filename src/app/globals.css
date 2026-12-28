@@ -206,6 +206,17 @@ kbd {
   color: var(--cream);
 }
 
+.hud-blog {
+  pointer-events: auto;
+  margin-left: 12px;
+  color: #8b93a8;
+  text-decoration: none;
+}
+
+.hud-blog:hover {
+  color: var(--cream);
+}
+
 .hud-shards {
   display: flex;
   align-items: center;
