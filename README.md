@@ -123,10 +123,14 @@ npm run build
 
 A CI workflow (`npm ci`, lint, typecheck, tests, `npm audit --omit=dev --audit-level=high`) is ready on a local branch and lands once the GitHub token can push workflow files.
 
+## Deploying on Cloudflare Workers
+
+See [docs/cloudflare.md](docs/cloudflare.md). Vercel remains the live host until cutover.
+
 ## Deploying on Vercel
 
 > [!IMPORTANT]
-> **REQUIRED before going live:** add the Vercel WAF rate-limit rules for `POST /api/subscribe` (8 requests per 10 minutes per IP) and `POST /api/mothership` (20 per 10 minutes per IP), and an AI Gateway budget. Steps are under [Abuse limits](#abuse-limits).
+> **REQUIRED before going live:** keep the in-app rate limits for `POST /api/subscribe` and `POST /api/mothership`, and set an AI Gateway budget on Vercel. This project currently has no custom Vercel WAF rules. Cloudflare uses the Workers rate limiting bindings in `wrangler.jsonc`. See [Abuse limits](#abuse-limits).
 
 Import this repository as a Next.js project. Production needs the env vars below or the form will refuse the signup instead of claiming it worked. Point the domain `platformrewind.com` at the project once the name is registered.
 
@@ -137,7 +141,7 @@ Import this repository as a Next.js project. Production needs the env vars below
 
 ## Safe release order
 
-1. Franz adds the Vercel WAF rate-limit rule for `POST /api/subscribe` (plus `POST /api/mothership`). See [Abuse limits](#abuse-limits).
+1. Confirm the in-app rate limits for `POST /api/subscribe` and `POST /api/mothership`. See [Abuse limits](#abuse-limits).
 2. Merge with both `REWIND_LINK_SECRET` and `REWIND_ACCESS_SECRET` unset, so the chat stays scripted. Setting `REWIND_ACCESS_SECRET` on its own turns the model on.
 3. Set the AI Gateway budget cap.
 4. Set the secrets on all three sites (`PLATFORM_REWIND_LINK_SECRET` on TRNR and TAR, with the same value as this site's `REWIND_LINK_SECRET`) and deploy, shipping the TAR `2416bde` and TRNR `38d14ca` patches together.
@@ -169,6 +173,8 @@ The sibling repositories are private and were not readable from this environment
 | `MOTHERSHIP_DAILY_MODEL_CAP` | No | Model calls per instance per UTC day before the script takes over. Defaults to 2,000 |
 | `AI_GATEWAY_MODEL` | No | Model id for the Mothership. Defaults to `google/gemini-2.5-flash-lite` |
 | `AI_GATEWAY_API_KEY` | Only off Vercel | AI Gateway key for local runs. On Vercel the project's OIDC token is used and no key is stored |
+| `WORKERS_AI_MODEL` | No | Workers AI model on Cloudflare. Defaults to `@cf/meta/llama-3.3-70b-instruct-fp8-fast` |
+| `UNSUBSCRIBE_LEGACY_FALLBACK` | No | Set to `1` only during cutover, with the `LEGACY_UNSUBSCRIBE_TOKENS` KV snapshot |
 | `STRAPI_URL` | Only if MailerLite and the Resend segment are unset | Strapi origin, no trailing path |
 | `STRAPI_API_TOKEN` | Only if MailerLite and the Resend segment are unset | Strapi API token |
 | `STRAPI_SUBSCRIBERS_PATH` | No | Defaults to `/api/subscribers` |
@@ -178,6 +184,7 @@ The sibling repositories are private and were not readable from this environment
 | `NEXT_PUBLIC_SITE_ID` | No | PostHog `site` super property on every event. Defaults to `prw` |
 | `RAWLYTICS_WEBHOOK_SECRET` | No | Bearer secret for the Rawlytics server webhook. When unset, server-side Rawlytics events are a no-op. The browser pixel does not use this |
 | `UNSUBSCRIBE_TOKEN_SECRET` | No | Signs unsubscribe and feedback tokens. Falls back to `SUBSCRIBE_TOKEN_SECRET`, then `CONFIRM_SECRET` |
+| `UNSUBSCRIBE_LEGACY_FALLBACK` | No | Set to `1` and leave it on so old emails keep working against the `LEGACY_UNSUBSCRIBE_TOKENS` KV snapshot |
 | `UNSUBSCRIBE_FROM` | No | Sender for unsubscribe-link emails. Falls back to `CONFIRM_FROM` |
 | `RESEND_REACT_NATIVE_TOPIC_ID` | No | Resend topic opted out for The React Native Rewind. Defaults to the live topic id |
 | `RESEND_AGENTIC_TOPIC_ID` | No | Resend topic opted out for The Agentic Rewind. Defaults to the live topic id |
@@ -204,22 +211,13 @@ On Vercel preview and local runs, `/unsubscribe?preview=confirm` and `/unsubscri
 ### Abuse limits
 
 - `/api/subscribe` rejects bodies over 2 KB with a `413`, validates the address, and silently drops signups where the hidden `hp_field` is filled.
-- An in-memory rate limit keyed on `x-real-ip` (then the first `x-forwarded-for` entry) allows 8 requests per 10 minutes per address. Entries expire with the window and the map is capped at 5,000 addresses. It is a best-effort guard only: each serverless instance has its own memory, so it does not hold across instances.
+- An in-memory rate limit keyed on `cf-connecting-ip`, then `x-real-ip`, then the first `x-forwarded-for` entry, allows 8 requests per 10 minutes per address. Entries expire with the window and the map is capped at 5,000 addresses. On Vercel this is per serverless instance. On Cloudflare the `SUBSCRIBE_RATE_LIMIT` binding also applies (8 requests / 60 seconds per location).
 - **The AI Gateway budget is the real cost cap for the chat.** Set one on the project before going live (PLAN.md suggests $25 a month). The other limits on `/api/mothership` only slow a single client down; none of them caps spend on its own: 20 messages per IP per 10 minutes, 60 per access token per day, and a per-instance daily ceiling on model calls (`MOTHERSHIP_DAILY_MODEL_CAP`, default 2,000). All three live in memory, so each serverless instance has its own. The route also takes at most 8 KB and the last 12 messages of 400 characters, and caps replies at 180 tokens.
 - The model is only called with a signed access token. A signup that is still waiting on its confirmation email gets no token (cooldown repeats included), and the scripted Mothership answers it. The token is minted when the confirmation link is used: `/api/confirm` redirects to `/confirmed/ok#access=…`, and that page stores it for the game. MailerLite sends its own confirmation for The React Native Rewind, so those readers get a token through the signed TRNR link instead. `/confirmed/ok` only keeps `#access=` when `document.referrer` is empty or same-origin. Without `REWIND_LINK_SECRET` (or `REWIND_ACCESS_SECRET`), production never calls the model.
 - **TRNR signups made on this site go to MailerLite**, which confirms them itself and never calls `/api/confirm`. Those readers unlock the chat only through a `#rw=` link from The React Native Rewind site; until then the scripted Mothership answers them.
 - A per-address cooldown allows one confirmation email per address per list every 10 minutes (Resend and MailerLite). A repeat signup gets the same answer but sends nothing. Also in memory, bounded the same way, and per instance.
 
-> [!IMPORTANT]
-> **REQUIRED before going live: a Vercel WAF rate-limit rule on `POST /api/subscribe`.**
-> The in-memory limits above do not hold across serverless instances. Without the WAF rule, anyone can make the site send confirmation emails to arbitrary addresses, which burns the Resend quota and the sender's reputation. Rate limiting is on every Vercel plan (Hobby gets one rule).
->
-> 1. Vercel dashboard → this project → **Firewall** → **Configure** → **+ New Rule**.
-> 2. Name: `subscribe rate limit`. If: **Request Path** *Equals* `/api/subscribe` AND **Method** *Equals* `POST`.
-> 3. Then: **Rate Limit** → **Fixed Window**, key **IP**, time window **600s**, request limit **8**, action **Too Many Requests (429)**. (Use **Log** first if you want to watch it before it blocks.)
-> 4. **Save Rule** → **Review Changes** → **Publish**.
->
-> Add the same kind of rule for `POST /api/mothership` (600s, 20 requests). On Pro, a rule for `POST /api/confirm` with a looser limit is a sensible extra.
+Vercel currently has no custom WAF rules on this project. The live limits are the in-app ones above. On Cloudflare, `wrangler.jsonc` adds Workers rate limiting bindings for `POST /api/subscribe` and `POST /api/mothership`. Those bindings hold across isolates in one Cloudflare location; they are approximate, and their window can only be 10 or 60 seconds.
 
 ### Security headers
 

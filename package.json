@@ -8,11 +8,16 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "cf:build": "CF_NEXT_BUILD=1 opennextjs-cloudflare build",
+    "cf:preview": "node scripts/cf-preview.mjs",
+    "cf:deploy": "node scripts/cf-deploy.mjs --skip-build",
+    "cf:deploy:preview": "node scripts/cf-deploy-preview.mjs"
   },
   "dependencies": {
+    "@opennextjs/cloudflare": "^1.21.2",
     "ai": "7.1.4",
-    "next": "16.5.1",
+    "next": "16.5.3",
     "posthog-js": "^1.467.3",
     "posthog-node": "^5.74.0",
     "react": "19.3.0",
@@ -25,10 +30,11 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
-    "eslint-config-next": "16.5.1",
+    "eslint-config-next": "16.5.3",
     "postcss": "^8.5.35",
     "tailwindcss": "^4.3.5",
     "typescript": "^5",
-    "vitest": "5.1.2"
+    "vitest": "5.1.2",
+    "wrangler": "^4.177.0"
   }
 }

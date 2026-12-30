@@ -1,6 +1,9 @@
 import type { NextConfig } from "next";
 
 const isDev = process.env.NODE_ENV !== "production";
+// OpenNext 1.21.2 still warns that Cache Components are incomplete on workerd.
+// Keep them on for Vercel; turn them off for the Cloudflare build so pages respond.
+const cacheComponents = process.env.CF_NEXT_BUILD !== "1";
 
 function posthogCspHosts(): string {
   const hosts = ["https://*.posthog.com"];
@@ -55,8 +58,10 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
-  cacheComponents: true,
-  partialPrefetching: true,
+  cacheComponents,
+  partialPrefetching: cacheComponents,
+  // Workerd caps zlib inflate at 128 MiB; Cache Components postponed state can exceed that.
+  experimental: { maxPostponedStateSize: "25mb" },
   // `next dev` blocks dev assets from 127.0.0.1 unless this host is listed.
   allowedDevOrigins: ["127.0.0.1"],
   async headers() {
@@ -65,3 +70,10 @@ const nextConfig: NextConfig = {
 };
 
 export default nextConfig;
+
+import { initOpenNextCloudflareForDev } from "@opennextjs/cloudflare";
+
+// Local `next dev` only. A production `next build` on Vercel must not open a remote Cloudflare session.
+if (process.env.NODE_ENV === "development") {
+  initOpenNextCloudflareForDev({ remoteBindings: false });
+}

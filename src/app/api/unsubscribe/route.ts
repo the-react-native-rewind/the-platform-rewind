@@ -1,13 +1,10 @@
 import { normalizeEmail, redactEmail } from "@/lib/email";
 import { isCrossSite, readCappedBody } from "@/lib/http/request";
 import { clientKey, createRateLimiter } from "@/lib/subscribe/rateLimit";
+import { verifyUnsubscribeTokenWithLegacy } from "@/lib/subscribe/legacy-unsubscribe";
 import { parseUnsubscribeNewsletter, parseUnsubscribeSource } from "@/lib/subscribe/unsubscribe";
 import { unsubscribeResendContact } from "@/lib/subscribe/unsubscribe-resend";
-import {
-  signFeedbackToken,
-  unsubscribeSecret,
-  verifyUnsubscribeToken,
-} from "@/lib/subscribe/unsubscribe-token";
+import { signFeedbackToken, unsubscribeSecret } from "@/lib/subscribe/unsubscribe-token";
 
 const limiter = createRateLimiter({ windowMs: 10 * 60 * 1000, max: 8, maxKeys: 5000 });
 
@@ -46,7 +43,13 @@ export async function POST(request: Request) {
   const secret = unsubscribeSecret();
   if (!secret) return json({ ok: false, error: "Unsubscribe is not configured." }, 503);
 
-  const checked = verifyUnsubscribeToken(secret, token, email, newsletter);
+  const checked = await verifyUnsubscribeTokenWithLegacy({
+    secret,
+    token,
+    email,
+    newsletter,
+    clientKey: clientKey(request.headers),
+  });
   if (!checked.ok) {
     return json(
       {

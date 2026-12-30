@@ -69,6 +69,9 @@ describe("confirmResendContact unsubscribe_token", () => {
       if (url === `https://api.resend.com/contacts/${encodeURIComponent(EMAIL)}/segments/seg_1`) {
         return jsonResponse(200);
       }
+      if (url === `https://api.resend.com/contacts/${encodeURIComponent(EMAIL)}` && init?.method === "GET") {
+        return jsonResponse(200, { email: EMAIL, properties: {} });
+      }
       if (url === `https://api.resend.com/contacts/${encodeURIComponent(EMAIL)}` && init?.method === "PATCH") {
         return jsonResponse(200);
       }
@@ -82,9 +85,10 @@ describe("confirmResendContact unsubscribe_token", () => {
     expect(calls.map(([url, init]) => [init.method, url])).toEqual([
       ["POST", "https://api.resend.com/contacts"],
       ["POST", `https://api.resend.com/contacts/${encodeURIComponent(EMAIL)}/segments/seg_1`],
+      ["GET", `https://api.resend.com/contacts/${encodeURIComponent(EMAIL)}`],
       ["PATCH", `https://api.resend.com/contacts/${encodeURIComponent(EMAIL)}`],
     ]);
-    expect(JSON.parse(String(calls[2][1].body))).toEqual({
+    expect(JSON.parse(String(calls[3][1].body))).toEqual({
       properties: { unsubscribe_token: TOKEN },
     });
   });
@@ -96,6 +100,9 @@ describe("confirmResendContact unsubscribe_token", () => {
       }
       if (url === `https://api.resend.com/contacts/${encodeURIComponent(EMAIL)}/segments/seg_1`) {
         return jsonResponse(200);
+      }
+      if (init?.method === "GET") {
+        return jsonResponse(200, { email: EMAIL, properties: {} });
       }
       if (init?.method === "PATCH") {
         return jsonResponse(500, { message: "could not update properties" });
@@ -117,6 +124,9 @@ describe("confirmResendContact unsubscribe_token", () => {
       }
       if (url === `https://api.resend.com/contacts/${encodeURIComponent(EMAIL)}/segments/seg_1`) {
         return jsonResponse(200);
+      }
+      if (init?.method === "GET") {
+        return jsonResponse(200, { email: EMAIL, properties: {} });
       }
       if (init?.method === "PATCH") {
         throw new Error("network down");
@@ -146,5 +156,48 @@ describe("confirmResendContact unsubscribe_token", () => {
 
     await expect(confirmResendContact("agentic", EMAIL)).resolves.toEqual({ configured: true, ok: true });
     expect(fetchSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps an existing non-empty unsubscribe_token on an existing contact", async () => {
+    const fetchSpy = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "https://api.resend.com/contacts" && init?.method === "POST") {
+        return jsonResponse(409, { message: "Contact already exists" });
+      }
+      if (url === `https://api.resend.com/contacts/${encodeURIComponent(EMAIL)}/segments/seg_1`) {
+        return jsonResponse(200);
+      }
+      if (url === `https://api.resend.com/contacts/${encodeURIComponent(EMAIL)}` && init?.method === "GET") {
+        return jsonResponse(200, { properties: { unsubscribe_token: "legacy-token-already-stored-value-xx" } });
+      }
+      return jsonResponse(500, { message: `unexpected ${init?.method} ${url}` });
+    });
+    vi.stubGlobal("fetch", fetchSpy);
+
+    await expect(confirmResendContact("agentic", EMAIL)).resolves.toEqual({ configured: true, ok: true });
+    const methods = (fetchSpy.mock.calls as unknown as [string, RequestInit][]).map(([, init]) => init.method);
+    expect(methods).toEqual(["POST", "POST", "GET"]);
+  });
+
+  it("skips the PATCH when the existing-contact lookup fails", async () => {
+    const fetchSpy = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "https://api.resend.com/contacts" && init?.method === "POST") {
+        return jsonResponse(409, { message: "Contact already exists" });
+      }
+      if (url === `https://api.resend.com/contacts/${encodeURIComponent(EMAIL)}/segments/seg_1`) {
+        return jsonResponse(200);
+      }
+      if (init?.method === "GET") {
+        return jsonResponse(500, { message: "lookup failed" });
+      }
+      return jsonResponse(500, { message: `unexpected ${init?.method} ${url}` });
+    });
+    vi.stubGlobal("fetch", fetchSpy);
+
+    await expect(confirmResendContact("agentic", EMAIL)).resolves.toEqual({ configured: true, ok: true });
+    expect(console.warn).toHaveBeenCalledWith(
+      "[platform-rewind] Resend could not stamp unsubscribe_token on an existing contact",
+    );
+    const methods = (fetchSpy.mock.calls as unknown as [string, RequestInit][]).map(([, init]) => init.method);
+    expect(methods).toEqual(["POST", "POST", "GET"]);
   });
 });

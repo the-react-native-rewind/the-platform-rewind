@@ -1,3 +1,4 @@
+import { isProductionDeploy } from "@/lib/deploy-env";
 import { providerRequest, readProviderMessage } from "@/lib/subscribe/http";
 import type { UnsubscribeNewsletter } from "@/lib/subscribe/unsubscribe-copy";
 
@@ -126,7 +127,7 @@ export async function unsubscribeResendContact(
 ): Promise<UnsubscribeResendResult> {
   const config = resendConfig(env);
   if (!config) {
-    if (env.VERCEL_ENV === "production") return { configured: false };
+    if (isProductionDeploy(env)) return { configured: false };
     console.info("[platform-rewind] mock unsubscribe");
     return { configured: true, ok: true, alreadyUnsubscribed: false, preview: true };
   }
@@ -164,7 +165,7 @@ export async function sendUnsubscribeLinkEmail(options: {
   const apiKey = env.RESEND_API_KEY?.trim();
   const from = unsubscribeFromAddress(env);
   if (!apiKey || !from) {
-    if (env.VERCEL_ENV === "production") return { configured: false };
+    if (isProductionDeploy(env)) return { configured: false };
     console.info("[platform-rewind] mock unsubscribe link email");
     return { configured: true, ok: true, preview: true };
   }

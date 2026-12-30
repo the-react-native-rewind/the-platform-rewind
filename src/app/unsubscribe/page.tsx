@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { connection } from "next/server";
 import { TerminalPage } from "@/components/TerminalPage";
+import { headers } from "next/headers";
 import { inspectUnsubscribeRequest } from "@/lib/subscribe/unsubscribe";
+import { clientKey } from "@/lib/subscribe/rateLimit";
 import { UnsubscribeApp } from "./UnsubscribeApp";
 
 export const metadata: Metadata = {
@@ -19,7 +21,7 @@ async function UnsubscribeLoader({
   const query = await searchParams;
   // Token expiry uses the current time, which must wait until a real request.
   await connection();
-  const initial = inspectUnsubscribeRequest(query);
+  const initial = await inspectUnsubscribeRequest(query, process.env, undefined, clientKey(await headers()));
   return <UnsubscribeApp initial={initial} />;
 }
 

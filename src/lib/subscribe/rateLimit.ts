@@ -55,13 +55,36 @@ export function createRateLimiter(options: { windowMs: number; max: number; maxK
 }
 
 /**
- * The client address. `x-real-ip` is set by Vercel's edge, so it is preferred.
+ * The client address. Cloudflare sets `cf-connecting-ip`. Vercel sets `x-real-ip`.
  * `x-forwarded-for` is the fallback, and only its first (client-most) entry is used.
  */
 export function clientKey(headers: Headers): string {
+  const cloudflare = headers.get("cf-connecting-ip")?.trim();
+  if (cloudflare) return cloudflare.slice(0, 64);
   const real = headers.get("x-real-ip")?.trim();
   if (real) return real.slice(0, 64);
   const forwarded = headers.get("x-forwarded-for")?.split(",")[0]?.trim();
   if (forwarded) return forwarded.slice(0, 64);
   return "local";
+}
+
+type RateLimitBinding = {
+  limit: (options: { key: string }) => Promise<{ success: boolean }>;
+};
+
+/**
+ * Cloudflare rate-limit binding. Returns true when the caller is over the limit.
+ * Missing bindings (Vercel, local preview) are a no-op so the in-memory limiter still runs.
+ */
+export async function hitCloudflareRateLimit(binding: string, key: string): Promise<boolean> {
+  try {
+    const { getCloudflareContext } = await import("@opennextjs/cloudflare");
+    const { env } = await getCloudflareContext({ async: true });
+    const limiter = (env as Record<string, RateLimitBinding | undefined>)[binding];
+    if (!limiter || typeof limiter.limit !== "function") return false;
+    const { success } = await limiter.limit({ key });
+    return !success;
+  } catch {
+    return false;
+  }
 }

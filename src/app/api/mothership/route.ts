@@ -1,10 +1,20 @@
 import { streamText } from "ai";
+import { isProductionDeploy } from "@/lib/deploy-env";
 import { isCrossSite, readCappedBody } from "@/lib/http/request";
-import { CHAT_BODY_BYTES, cleanHistory, createDailyCounter, DEFAULT_MODEL, gatewayConfigured } from "@/lib/mothership/chat";
+import {
+  CHAT_BODY_BYTES,
+  cleanHistory,
+  createDailyCounter,
+  DEFAULT_MODEL,
+  gatewayConfigured,
+  onCloudflare,
+} from "@/lib/mothership/chat";
 import { scriptedReply } from "@/lib/mothership/fallback";
 import { SYSTEM_PROMPT } from "@/lib/mothership/lore";
+import { plainTextFromModelSource } from "@/lib/mothership/stream";
+import { getWorkersAiBinding, streamWorkersAi } from "@/lib/mothership/workers-ai";
 import { checkAccess } from "@/lib/rewind/access";
-import { clientKey, createRateLimiter } from "@/lib/subscribe/rateLimit";
+import { clientKey, createRateLimiter, hitCloudflareRateLimit } from "@/lib/subscribe/rateLimit";
 
 // Best effort, per instance: these slow one client down. The AI Gateway budget is the real cost cap.
 const perIp = createRateLimiter({ windowMs: 10 * 60 * 1000, max: 20, maxKeys: 5000 });
@@ -35,11 +45,65 @@ function scripted(text: string): ReadableStream<Uint8Array> {
   });
 }
 
+function gatewayStream(messages: { role: "user" | "assistant"; content: string }[], signal: AbortSignal) {
+  const result = streamText({
+    model: process.env.AI_GATEWAY_MODEL?.trim() || DEFAULT_MODEL,
+    instructions: SYSTEM_PROMPT,
+    messages,
+    maxOutputTokens: 180,
+    temperature: 0.8,
+    timeout: { totalMs: 15_000, firstChunkMs: 6_000 },
+    abortSignal: signal,
+    onError: ({ error }) => {
+      console.error("[mothership] gateway error", error instanceof Error ? error.message : "unknown");
+    },
+  });
+  return result.textStream;
+}
+
+async function modelTextStream(
+  request: Request,
+  messages: { role: "user" | "assistant"; content: string }[],
+): Promise<AsyncIterable<string> | ReadableStream<Uint8Array> | null> {
+  const workersAi = onCloudflare() ? await getWorkersAiBinding() : null;
+  if (workersAi) {
+    try {
+      return await streamWorkersAi({
+        ai: workersAi,
+        messages,
+        instructions: SYSTEM_PROMPT,
+      });
+    } catch (error) {
+      console.error("[mothership] workers ai error", error instanceof Error ? error.message : "unknown");
+    }
+  }
+
+  if (gatewayConfigured(request)) {
+    return gatewayStream(messages, request.signal);
+  }
+
+  const fallbackAi = workersAi ?? (await getWorkersAiBinding());
+  if (fallbackAi) {
+    try {
+      return await streamWorkersAi({
+        ai: fallbackAi,
+        messages,
+        instructions: SYSTEM_PROMPT,
+      });
+    } catch (error) {
+      console.error("[mothership] workers ai error", error instanceof Error ? error.message : "unknown");
+    }
+  }
+
+  return null;
+}
+
 export async function POST(request: Request) {
   if (isCrossSite(request)) {
     return Response.json({ ok: false, error: "Cross-site requests are not allowed." }, { status: 403 });
   }
-  if (perIp.hit(clientKey(request.headers))) {
+  const ip = clientKey(request.headers);
+  if (perIp.hit(ip) || (await hitCloudflareRateLimit("MOTHERSHIP_RATE_LIMIT", ip))) {
     return Response.json({ ok: false, error: "The line is busy. Wait a few minutes, Cadet." }, { status: 429 });
   }
   const raw = await readCappedBody(request, CHAT_BODY_BYTES);
@@ -69,44 +133,63 @@ export async function POST(request: Request) {
   if (access.ok && perSession.hit(access.session)) {
     return Response.json({ ok: false, error: "The Mothership is resting. Come back tomorrow." }, { status: 429 });
   }
+
+  const workersAiReady = onCloudflare() ? await workersAiAvailable() : false;
+  const modelReady = workersAiReady || gatewayConfigured(request);
   const modelAllowed =
     access.ok &&
-    gatewayConfigured(request) &&
-    (access.signed || process.env.VERCEL_ENV !== "production") &&
+    modelReady &&
+    (access.signed || !isProductionDeploy()) &&
     modelCallsToday.take();
   if (!modelAllowed) {
     return textResponse(scripted(scriptedReply(last)), "script");
   }
 
-  const result = streamText({
-    model: process.env.AI_GATEWAY_MODEL?.trim() || DEFAULT_MODEL,
-    instructions: SYSTEM_PROMPT,
-    messages,
-    maxOutputTokens: 180,
-    temperature: 0.8,
-    timeout: { totalMs: 15_000, firstChunkMs: 6_000 },
-    abortSignal: request.signal,
-    onError: ({ error }) => {
-      console.error("[mothership] gateway error", error instanceof Error ? error.message : "unknown");
-    },
-  });
+  const source = await modelTextStream(request, messages);
+  if (!source) {
+    return textResponse(scripted(scriptedReply(last)), "script");
+  }
+
+  const plain = await plainTextFromModelSource(source);
+  const reader = plain.getReader();
+  let first: Uint8Array | null = null;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value?.byteLength) continue;
+      first = value;
+      break;
+    }
+  } catch {
+    // Already logged by the provider helpers.
+  }
+  // Wait for the first chunk so an empty model stream is labelled script, not model.
+  if (!first) {
+    console.warn("[mothership] model stream yielded no text");
+    await reader.cancel().catch(() => undefined);
+    return textResponse(scripted(scriptedReply(last)), "script");
+  }
 
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
-      let wrote = false;
+      controller.enqueue(first);
       try {
-        for await (const part of result.textStream) {
-          if (!part) continue;
-          wrote = true;
-          controller.enqueue(encoder.encode(part));
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (!value?.byteLength) continue;
+          controller.enqueue(value);
         }
       } catch {
-        // Already logged by onError.
+        // Already logged by the provider helpers.
       }
-      // Nothing came back (no credits, an outage, a timeout): the scripted Mothership answers.
-      if (!wrote) controller.enqueue(encoder.encode(scriptedReply(last)));
       controller.close();
     },
   });
   return textResponse(stream, "model");
+}
+
+async function workersAiAvailable(): Promise<boolean> {
+  return (await getWorkersAiBinding()) !== null;
 }
