@@ -90,6 +90,21 @@ describe("legacy unsubscribe fallback", () => {
     expect(store.get).not.toHaveBeenCalled();
   });
 
+  it("does not put missing client IPs in one shared lookup bucket", async () => {
+    vi.stubEnv("UNSUBSCRIBE_LEGACY_FALLBACK", "1");
+    const store = { get: vi.fn(async () => sha256Hex(LEGACY_TOKEN)) };
+    for (let i = 0; i < 12; i++) {
+      await expect(
+        legacyContactTokenMatches({
+          email: EMAIL,
+          token: LEGACY_TOKEN,
+          clientKey: "local",
+          store,
+        }),
+      ).resolves.toBe(true);
+    }
+  });
+
   it("accepts a legacy contact token after HMAC fails when the flag and snapshot match", async () => {
     vi.stubEnv("UNSUBSCRIBE_LEGACY_FALLBACK", "1");
     const store = { get: vi.fn(async () => sha256Hex(LEGACY_TOKEN)) };

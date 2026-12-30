@@ -184,6 +184,7 @@ The sibling repositories are private and were not readable from this environment
 | `NEXT_PUBLIC_SITE_ID` | No | PostHog `site` super property on every event. Defaults to `prw` |
 | `RAWLYTICS_WEBHOOK_SECRET` | No | Bearer secret for the Rawlytics server webhook. When unset, server-side Rawlytics events are a no-op. The browser pixel does not use this |
 | `UNSUBSCRIBE_TOKEN_SECRET` | No | Signs unsubscribe and feedback tokens. Falls back to `SUBSCRIBE_TOKEN_SECRET`, then `CONFIRM_SECRET` |
+| `UNSUBSCRIBE_LEGACY_FALLBACK` | No | Set to `1` and leave it on so old emails keep working against the `LEGACY_UNSUBSCRIBE_TOKENS` KV snapshot |
 | `UNSUBSCRIBE_FROM` | No | Sender for unsubscribe-link emails. Falls back to `CONFIRM_FROM` |
 | `RESEND_REACT_NATIVE_TOPIC_ID` | No | Resend topic opted out for The React Native Rewind. Defaults to the live topic id |
 | `RESEND_AGENTIC_TOPIC_ID` | No | Resend topic opted out for The Agentic Rewind. Defaults to the live topic id |

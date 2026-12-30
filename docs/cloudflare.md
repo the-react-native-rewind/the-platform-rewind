@@ -49,7 +49,7 @@ Runtime secrets and vars (Worker → Settings → Variables and Secrets). `keep_
 - `SITE_URL`
 - `UNSUBSCRIBE_TOKEN_SECRET` (sensitive on Vercel and not readable; Cloudflare gets a new value)
 - `REWIND_ACCESS_SECRET` (if it is set on Vercel)
-- `UNSUBSCRIBE_LEGACY_FALLBACK` (leave unset, or `0`, unless you are in the cutover window)
+- `UNSUBSCRIBE_LEGACY_FALLBACK` (set to `1` and leave it on; old emails keep the legacy token)
 - `DEPLOY_ENV` is already `production` in `wrangler.jsonc` and `preview` in the `previews` block
 
 Optional runtime vars: `MAILERLITE_API_KEY`, `MAILERLITE_GROUP_ID`, `MAILERLITE_STATUS`, `AI_GATEWAY_API_KEY`, `AI_GATEWAY_MODEL`, `WORKERS_AI_MODEL`, `MOTHERSHIP_DAILY_MODEL_CAP`, `UNSUBSCRIBE_FROM`, `RESEND_REACT_NATIVE_TOPIC_ID`, `RESEND_AGENTIC_TOPIC_ID`.
@@ -116,21 +116,21 @@ Vercel has no custom WAF rules on this project. `/api/subscribe` and `/api/mothe
 
 ## Legacy unsubscribe links
 
-`UNSUBSCRIBE_TOKEN_SECRET` cannot be read back from Vercel, so Cloudflare uses a new value. Already-sent per-contact links keep working only while `UNSUBSCRIBE_LEGACY_FALLBACK=1` and the private KV binding `LEGACY_UNSUBSCRIBE_TOKENS` is present.
+`UNSUBSCRIBE_TOKEN_SECRET` cannot be read back from Vercel, so Cloudflare uses a new value. Already-sent per-contact links keep working only while `UNSUBSCRIBE_LEGACY_FALLBACK=1` and the KV binding `LEGACY_UNSUBSCRIBE_TOKENS` is present. Leave both in place indefinitely. Old emails keep the legacy token even after a contact is later re-stamped with the new secret.
 
-Create a KV namespace, bind it as `LEGACY_UNSUBSCRIBE_TOKENS`, and fill it at cutover:
+The namespace id `9618bc52decf46b2a6c9b7ab6e12217f` is in `wrangler.jsonc` for production and previews. Fill it with:
 
 - key: SHA-256 hex of the lowercased email
 - value: SHA-256 hex of the legacy per-contact token
 
-The fallback runs only after HMAC with the new secret fails, only for a 43-character base64url token with no dot, and only under an 8 / 10 minute per-IP lookup cap. Lookup errors fail closed. Timed 7-day links signed with the old secret are not in this snapshot and stop working after the secret changes.
+The fallback runs only after HMAC with the new secret fails, and only for a 43-character base64url token with no dot. Lookup errors fail closed. A missing client IP does not share one lookup bucket. The lookup cap is 300 per 10 minutes per IP. Timed 7-day links signed with the old secret are not in this snapshot and stop working after the secret changes.
 
-Turn the flag off and delete the namespace after contacts have been re-stamped with the new secret. Confirming a signup writes a new `unsubscribe_token` only when the existing contact has none.
+This site does not implement RFC 8058 one-click `List-Unsubscribe` POSTs. Email links open `GET /unsubscribe`, which uses the same legacy verifier as `POST /api/unsubscribe`. Confirming a signup writes a new `unsubscribe_token` only when the existing contact has none.
 
 ## Cutover notes
 
 1. Keep Vercel live until the owner approves the workers.dev review.
-2. Set a new `UNSUBSCRIBE_TOKEN_SECRET` on the Worker. Snapshot legacy per-contact tokens into `LEGACY_UNSUBSCRIBE_TOKENS` and set `UNSUBSCRIBE_LEGACY_FALLBACK=1` until contacts are re-stamped.
+2. Set a new `UNSUBSCRIBE_TOKEN_SECRET` on the Worker. Fill `LEGACY_UNSUBSCRIBE_TOKENS` and leave `UNSUBSCRIBE_LEGACY_FALLBACK=1` on. Old emails keep the legacy token.
 3. Point `theplatformrewind.com` at the Worker only after approval. This branch does not change DNS.
 4. After the custom domain is attached, `www.theplatformrewind.com` 308-redirects to the apex in the Worker. workers.dev stays `noindex`.
 5. Keep the in-app limits. On Cloudflare the Workers rate limiting bindings above share counts across isolates in a location. Vercel has no custom WAF rules today.

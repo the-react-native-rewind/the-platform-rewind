@@ -38,6 +38,12 @@
   "images": {
     "binding": "IMAGES"
   },
+  "kv_namespaces": [
+    {
+      "binding": "LEGACY_UNSUBSCRIBE_TOKENS",
+      "id": "9618bc52decf46b2a6c9b7ab6e12217f"
+    }
+  ],
   "services": [
     {
       "binding": "WORKER_SELF_REFERENCE",
@@ -79,6 +85,12 @@
     "images": {
       "binding": "IMAGES"
     },
+    "kv_namespaces": [
+      {
+        "binding": "LEGACY_UNSUBSCRIBE_TOKENS",
+        "id": "9618bc52decf46b2a6c9b7ab6e12217f"
+      }
+    ],
     "ratelimits": [
       {
         "name": "SUBSCRIBE_RATE_LIMIT",

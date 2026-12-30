@@ -7,7 +7,14 @@ import {
 } from "@/lib/subscribe/unsubscribe-token";
 
 const CONTACT_TOKEN = /^[A-Za-z0-9_-]{43}$/;
-const lookupLimiter = createRateLimiter({ windowMs: 10 * 60 * 1000, max: 8, maxKeys: 5000 });
+/** Soft abuse cap only. A 256-bit contact token cannot be guessed. */
+const lookupLimiter = createRateLimiter({ windowMs: 10 * 60 * 1000, max: 300, maxKeys: 5000 });
+
+function lookupBucket(clientKey: string): string | null {
+  const key = clientKey.trim();
+  if (!key || key === "local") return null;
+  return `legacy:${key}`;
+}
 
 export type LegacyTokenStore = {
   get: (key: string) => Promise<string | null>;
@@ -51,9 +58,9 @@ export async function getLegacyTokenStore(): Promise<LegacyTokenStore | null> {
 }
 
 /**
- * Accepts a pre-cutover per-contact token only when the flag is on, the token is
- * well-formed, the lookup is under the guess limit, and the KV snapshot matches.
- * Lookup errors fail closed.
+ * Accepts a legacy per-contact token only when the flag is on, the token is
+ * well-formed, and the KV snapshot matches. A missing client IP skips the
+ * shared lookup bucket. Lookup errors fail closed.
  */
 export async function legacyContactTokenMatches(options: {
   email: string;
@@ -66,7 +73,8 @@ export async function legacyContactTokenMatches(options: {
   if (!legacyFallbackEnabled(env)) return false;
   const token = options.token.trim();
   if (!isWellFormedContactToken(token)) return false;
-  if (lookupLimiter.hit(`legacy:${options.clientKey}`)) return false;
+  const bucket = lookupBucket(options.clientKey);
+  if (bucket && lookupLimiter.hit(bucket)) return false;
 
   try {
     const store = options.store === undefined ? await getLegacyTokenStore() : options.store;
