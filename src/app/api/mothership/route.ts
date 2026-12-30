@@ -151,23 +151,39 @@ export async function POST(request: Request) {
   }
 
   const plain = await plainTextFromModelSource(source);
+  const reader = plain.getReader();
+  let first: Uint8Array | null = null;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value?.byteLength) continue;
+      first = value;
+      break;
+    }
+  } catch {
+    // Already logged by the provider helpers.
+  }
+  // Wait for the first chunk so an empty model stream is labelled script, not model.
+  if (!first) {
+    console.warn("[mothership] model stream yielded no text");
+    await reader.cancel().catch(() => undefined);
+    return textResponse(scripted(scriptedReply(last)), "script");
+  }
+
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
-      let wrote = false;
+      controller.enqueue(first);
       try {
-        const reader = plain.getReader();
         for (;;) {
           const { done, value } = await reader.read();
           if (done) break;
           if (!value?.byteLength) continue;
-          wrote = true;
           controller.enqueue(value);
         }
       } catch {
         // Already logged by the provider helpers.
       }
-      // Nothing came back (no credits, an outage, a timeout): the scripted Mothership answers.
-      if (!wrote) controller.enqueue(encoder.encode(scriptedReply(last)));
       controller.close();
     },
   });

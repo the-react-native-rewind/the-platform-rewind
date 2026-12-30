@@ -105,7 +105,7 @@ R2 incremental cache:
 
 ## Chat
 
-On Vercel the Mothership still calls Vercel AI Gateway (OIDC, or `AI_GATEWAY_API_KEY`). On Cloudflare it uses the Workers AI binding and `@cf/google/gemma-4-26b-a4b-it`. No new API key is required. If Workers AI fails, the route tries AI Gateway when a key is present, then the scripted fallback. The route always returns a plain text stream, including when Workers AI answers with SSE bytes.
+On Vercel the Mothership still calls Vercel AI Gateway (OIDC, or `AI_GATEWAY_API_KEY`). On Cloudflare it uses the Workers AI binding and `@cf/meta/llama-3.3-70b-instruct-fp8-fast`. No new API key is required. If Workers AI fails, the route tries AI Gateway when a key is present, then the scripted fallback. The route always returns a plain text stream, including when Workers AI answers with SSE bytes.
 
 ## Rate limits
 

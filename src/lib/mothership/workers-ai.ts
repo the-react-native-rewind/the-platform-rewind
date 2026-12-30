@@ -2,10 +2,10 @@ import type { ChatMessage } from "@/lib/mothership/chat";
 import { workersAiTextStream } from "@/lib/mothership/stream";
 
 /**
- * Stronger current Workers AI instruct model. No extra account or API key
- * beyond the Worker binding. Override with WORKERS_AI_MODEL.
+ * Workers AI instruct model that returns content within the 180-token cap.
+ * Override with WORKERS_AI_MODEL.
  */
-export const DEFAULT_WORKERS_AI_MODEL = "@cf/google/gemma-4-26b-a4b-it";
+export const DEFAULT_WORKERS_AI_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 
 export type WorkersAiBinding = {
   run: (model: string, input: Record<string, unknown>) => Promise<unknown>;

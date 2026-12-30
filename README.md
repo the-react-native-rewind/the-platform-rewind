@@ -173,7 +173,7 @@ The sibling repositories are private and were not readable from this environment
 | `MOTHERSHIP_DAILY_MODEL_CAP` | No | Model calls per instance per UTC day before the script takes over. Defaults to 2,000 |
 | `AI_GATEWAY_MODEL` | No | Model id for the Mothership. Defaults to `google/gemini-2.5-flash-lite` |
 | `AI_GATEWAY_API_KEY` | Only off Vercel | AI Gateway key for local runs. On Vercel the project's OIDC token is used and no key is stored |
-| `WORKERS_AI_MODEL` | No | Workers AI model on Cloudflare. Defaults to `@cf/google/gemma-4-26b-a4b-it` |
+| `WORKERS_AI_MODEL` | No | Workers AI model on Cloudflare. Defaults to `@cf/meta/llama-3.3-70b-instruct-fp8-fast` |
 | `UNSUBSCRIBE_LEGACY_FALLBACK` | No | Set to `1` only during cutover, with the `LEGACY_UNSUBSCRIBE_TOKENS` KV snapshot |
 | `STRAPI_URL` | Only if MailerLite and the Resend segment are unset | Strapi origin, no trailing path |
 | `STRAPI_API_TOKEN` | Only if MailerLite and the Resend segment are unset | Strapi API token |

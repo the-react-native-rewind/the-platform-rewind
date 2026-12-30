@@ -83,6 +83,23 @@ describe("POST /api/mothership", () => {
     expect(streamText).not.toHaveBeenCalled();
   });
 
+  it("labels an empty model stream as script and logs a warning", async () => {
+    vi.stubEnv("AI_GATEWAY_API_KEY", "key");
+    vi.stubEnv("REWIND_LINK_SECRET", SECRET);
+    streamText.mockReturnValueOnce({
+      textStream: (async function* () {
+        // The model spent its budget without content.
+      })(),
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const token = signRewindToken(SECRET, "access", "site", ["agentic"]);
+    const response = await chat(request("/api/mothership", { access: token, messages: hello }));
+    expect(response.headers.get("x-mothership")).toBe("script");
+    expect(await response.text()).toContain("Cadet");
+    expect(warn).toHaveBeenCalledWith("[mothership] model stream yielded no text");
+    warn.mockRestore();
+  });
+
   it("production: a signed access token reaches the model", async () => {
     vi.stubEnv("VERCEL_ENV", "production");
     vi.stubEnv("AI_GATEWAY_API_KEY", "key");
