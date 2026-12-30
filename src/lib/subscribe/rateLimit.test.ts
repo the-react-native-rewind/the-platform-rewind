@@ -27,7 +27,8 @@ describe("rate limiter", () => {
 });
 
 describe("clientKey", () => {
-  it("prefers x-real-ip, then the first x-forwarded-for entry, then local", () => {
+  it("prefers cf-connecting-ip, then x-real-ip, then the first x-forwarded-for entry, then local", () => {
+    expect(clientKey(new Headers({ "cf-connecting-ip": "9.9.9.9", "x-real-ip": "1.1.1.1" }))).toBe("9.9.9.9");
     expect(clientKey(new Headers({ "x-real-ip": "1.1.1.1", "x-forwarded-for": "2.2.2.2" }))).toBe("1.1.1.1");
     expect(clientKey(new Headers({ "x-forwarded-for": "2.2.2.2, 3.3.3.3" }))).toBe("2.2.2.2");
     expect(clientKey(new Headers())).toBe("local");

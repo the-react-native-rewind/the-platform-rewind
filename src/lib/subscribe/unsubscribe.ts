@@ -70,7 +70,8 @@ export function parseUnsubscribeSource(value: unknown): UnsubscribeSource {
 
 /** Preview screens are for local, `next start`, and Vercel preview — never production. */
 export function unsubscribePreviewAllowed(env: NodeJS.ProcessEnv = process.env): boolean {
-  return env.VERCEL_ENV !== "production" || env.NODE_ENV !== "production";
+  const deployed = env.DEPLOY_ENV?.trim() || env.VERCEL_ENV?.trim();
+  return deployed !== "production" || env.NODE_ENV !== "production";
 }
 
 export function inspectUnsubscribeRequest(

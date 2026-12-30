@@ -31,6 +31,12 @@ export function gatewayConfigured(request?: Request): boolean {
   );
 }
 
+/** True when this process is running on Cloudflare (`DEPLOY_ENV` is set by Wrangler). */
+export function onCloudflare(env: Record<string, string | undefined> = process.env): boolean {
+  const value = env.DEPLOY_ENV?.trim();
+  return value === "production" || value === "preview" || value === "development";
+}
+
 /** Per instance, per UTC day. Over it, the script answers. The AI Gateway budget is the real cap. */
 export function createDailyCounter(max: number) {
   let day = "";

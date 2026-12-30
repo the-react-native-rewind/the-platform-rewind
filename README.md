@@ -123,6 +123,10 @@ npm run build
 
 A CI workflow (`npm ci`, lint, typecheck, tests, `npm audit --omit=dev --audit-level=high`) is ready on a local branch and lands once the GitHub token can push workflow files.
 
+## Deploying on Cloudflare Workers
+
+See [docs/cloudflare.md](docs/cloudflare.md). Vercel remains the live host until cutover.
+
 ## Deploying on Vercel
 
 > [!IMPORTANT]

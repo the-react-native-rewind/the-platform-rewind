@@ -1,8 +1,17 @@
 import { streamText } from "ai";
+import { isProductionDeploy } from "@/lib/deploy-env";
 import { isCrossSite, readCappedBody } from "@/lib/http/request";
-import { CHAT_BODY_BYTES, cleanHistory, createDailyCounter, DEFAULT_MODEL, gatewayConfigured } from "@/lib/mothership/chat";
+import {
+  CHAT_BODY_BYTES,
+  cleanHistory,
+  createDailyCounter,
+  DEFAULT_MODEL,
+  gatewayConfigured,
+  onCloudflare,
+} from "@/lib/mothership/chat";
 import { scriptedReply } from "@/lib/mothership/fallback";
 import { SYSTEM_PROMPT } from "@/lib/mothership/lore";
+import { getWorkersAiBinding, streamWorkersAi } from "@/lib/mothership/workers-ai";
 import { checkAccess } from "@/lib/rewind/access";
 import { clientKey, createRateLimiter } from "@/lib/subscribe/rateLimit";
 
@@ -33,6 +42,59 @@ function scripted(text: string): ReadableStream<Uint8Array> {
       controller.enqueue(encoder.encode(next));
     },
   });
+}
+
+function gatewayStream(messages: { role: "user" | "assistant"; content: string }[], signal: AbortSignal) {
+  const result = streamText({
+    model: process.env.AI_GATEWAY_MODEL?.trim() || DEFAULT_MODEL,
+    instructions: SYSTEM_PROMPT,
+    messages,
+    maxOutputTokens: 180,
+    temperature: 0.8,
+    timeout: { totalMs: 15_000, firstChunkMs: 6_000 },
+    abortSignal: signal,
+    onError: ({ error }) => {
+      console.error("[mothership] gateway error", error instanceof Error ? error.message : "unknown");
+    },
+  });
+  return result.textStream;
+}
+
+async function modelTextStream(
+  request: Request,
+  messages: { role: "user" | "assistant"; content: string }[],
+): Promise<AsyncIterable<string> | ReadableStream<Uint8Array> | null> {
+  const workersAi = onCloudflare() ? await getWorkersAiBinding() : null;
+  if (workersAi) {
+    try {
+      return await streamWorkersAi({
+        ai: workersAi,
+        messages,
+        instructions: SYSTEM_PROMPT,
+      });
+    } catch (error) {
+      console.error("[mothership] workers ai error", error instanceof Error ? error.message : "unknown");
+    }
+  }
+
+  if (gatewayConfigured(request)) {
+    return gatewayStream(messages, request.signal);
+  }
+
+  const fallbackAi = workersAi ?? (await getWorkersAiBinding());
+  if (fallbackAi) {
+    try {
+      return await streamWorkersAi({
+        ai: fallbackAi,
+        messages,
+        instructions: SYSTEM_PROMPT,
+      });
+    } catch (error) {
+      console.error("[mothership] workers ai error", error instanceof Error ? error.message : "unknown");
+    }
+  }
+
+  return null;
 }
 
 export async function POST(request: Request) {
@@ -69,39 +131,45 @@ export async function POST(request: Request) {
   if (access.ok && perSession.hit(access.session)) {
     return Response.json({ ok: false, error: "The Mothership is resting. Come back tomorrow." }, { status: 429 });
   }
+
+  const workersAiReady = onCloudflare() ? await workersAiAvailable() : false;
+  const modelReady = workersAiReady || gatewayConfigured(request);
   const modelAllowed =
     access.ok &&
-    gatewayConfigured(request) &&
-    (access.signed || process.env.VERCEL_ENV !== "production") &&
+    modelReady &&
+    (access.signed || !isProductionDeploy()) &&
     modelCallsToday.take();
   if (!modelAllowed) {
     return textResponse(scripted(scriptedReply(last)), "script");
   }
 
-  const result = streamText({
-    model: process.env.AI_GATEWAY_MODEL?.trim() || DEFAULT_MODEL,
-    instructions: SYSTEM_PROMPT,
-    messages,
-    maxOutputTokens: 180,
-    temperature: 0.8,
-    timeout: { totalMs: 15_000, firstChunkMs: 6_000 },
-    abortSignal: request.signal,
-    onError: ({ error }) => {
-      console.error("[mothership] gateway error", error instanceof Error ? error.message : "unknown");
-    },
-  });
+  const source = await modelTextStream(request, messages);
+  if (!source) {
+    return textResponse(scripted(scriptedReply(last)), "script");
+  }
 
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
       let wrote = false;
       try {
-        for await (const part of result.textStream) {
-          if (!part) continue;
-          wrote = true;
-          controller.enqueue(encoder.encode(part));
+        if (Symbol.asyncIterator in Object(source)) {
+          for await (const part of source as AsyncIterable<string>) {
+            if (!part) continue;
+            wrote = true;
+            controller.enqueue(encoder.encode(part));
+          }
+        } else {
+          const reader = (source as ReadableStream<Uint8Array>).getReader();
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (!value?.byteLength) continue;
+            wrote = true;
+            controller.enqueue(value);
+          }
         }
       } catch {
-        // Already logged by onError.
+        // Already logged by the provider helpers.
       }
       // Nothing came back (no credits, an outage, a timeout): the scripted Mothership answers.
       if (!wrote) controller.enqueue(encoder.encode(scriptedReply(last)));
@@ -109,4 +177,8 @@ export async function POST(request: Request) {
     },
   });
   return textResponse(stream, "model");
+}
+
+async function workersAiAvailable(): Promise<boolean> {
+  return (await getWorkersAiBinding()) !== null;
 }

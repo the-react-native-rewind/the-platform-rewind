@@ -1,0 +1,3 @@
+# Copy to .dev.vars for `npm run cf:preview`. Do not put production secrets here.
+NEXTJS_ENV=development
+DEPLOY_ENV=development

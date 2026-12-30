@@ -55,10 +55,12 @@ export function createRateLimiter(options: { windowMs: number; max: number; maxK
 }
 
 /**
- * The client address. `x-real-ip` is set by Vercel's edge, so it is preferred.
+ * The client address. Cloudflare sets `cf-connecting-ip`. Vercel sets `x-real-ip`.
  * `x-forwarded-for` is the fallback, and only its first (client-most) entry is used.
  */
 export function clientKey(headers: Headers): string {
+  const cloudflare = headers.get("cf-connecting-ip")?.trim();
+  if (cloudflare) return cloudflare.slice(0, 64);
   const real = headers.get("x-real-ip")?.trim();
   if (real) return real.slice(0, 64);
   const forwarded = headers.get("x-forwarded-for")?.split(",")[0]?.trim();

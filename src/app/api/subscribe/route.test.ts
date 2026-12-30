@@ -62,6 +62,7 @@ function clearProviderEnv() {
     "SUBSCRIBE_TOKEN_SECRET",
     "SITE_URL",
     "VERCEL_ENV",
+    "DEPLOY_ENV",
     "NEXT_PUBLIC_POSTHOG_KEY",
     "NEXT_PUBLIC_POSTHOG_HOST",
     "NEXT_PUBLIC_SITE_ID",

@@ -43,3 +43,10 @@ next-env.d.ts
 
 # leftover local form dumps
 .data/
+
+# OpenNext / Wrangler
+.open-next/
+.wrangler/
+.dev.vars
+wrangler.local-preview.json
+wrangler.preview-populate.json

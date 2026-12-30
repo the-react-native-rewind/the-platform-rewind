@@ -32,6 +32,7 @@ beforeEach(() => {
   streamText.mockClear();
   vi.stubEnv("REWIND_ACCESS_SECRET", "");
   vi.stubEnv("VERCEL_ENV", "");
+  vi.stubEnv("DEPLOY_ENV", "");
   vi.stubEnv("AI_GATEWAY_API_KEY", "");
   vi.stubEnv("VERCEL_OIDC_TOKEN", "");
   vi.stubEnv("VERCEL", "");

@@ -1,4 +1,5 @@
 import type { SignupAnalytics } from "@/lib/attribution";
+import { isProductionDeploy } from "@/lib/deploy-env";
 import { redactEmail } from "@/lib/email";
 import { getNewsletter, isNewsletterId, type NewsletterId } from "@/lib/newsletters";
 import { subscribeAgentic, subscribeReactNative } from "@/lib/subscribe/providers";
@@ -10,7 +11,7 @@ const adapters: Record<NewsletterId, (email: string, analytics?: SignupAnalytics
 };
 
 export function isProductionDeployment(): boolean {
-  return process.env.VERCEL_ENV === "production";
+  return isProductionDeploy();
 }
 
 export function listNames(names: string[]): string {
