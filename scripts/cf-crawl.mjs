@@ -168,12 +168,19 @@ async function crawl(base) {
   return results;
 }
 
-function compare(local, live) {
+function workersDevRobotsOk(base, row, other) {
+  if (row.path !== "/robots.txt") return false;
+  if (!base.hostname.endsWith(".workers.dev")) return false;
+  return (row.status === 200 || row.status === 404) && (other.status === 200 || other.status === 404);
+}
+
+function compare(local, live, base) {
   const liveByPath = new Map(live.map((row) => [row.path, row]));
   const failures = [];
   for (const row of local) {
     const other = liveByPath.get(row.path);
     if (!other) continue;
+    if (workersDevRobotsOk(base, row, other)) continue;
     const localTarget = row.location ? new URL(row.location, "https://example.invalid").pathname : "";
     const liveTarget = other.location ? new URL(other.location, "https://example.invalid").pathname : "";
     if (row.status !== other.status || localTarget !== liveTarget) {
@@ -200,7 +207,7 @@ for (const row of local) {
 
 let compared = [];
 if (compareArg) {
-  compared = compare(local, await crawl(normalizeBase(compareArg)));
+  compared = compare(local, await crawl(normalizeBase(compareArg)), base);
 }
 
 const summary = {

@@ -19,7 +19,7 @@ function run(command, args, extraEnv = {}) {
   if (result.status !== 0) process.exit(result.status ?? 1);
 }
 
-if (!process.env.CLOUDFLARE_API_TOKEN) {
+if (!process.env.CLOUDFLARE_API_TOKEN && process.env.WORKERS_CI !== "1") {
   console.error("CLOUDFLARE_API_TOKEN is required for cf:deploy:preview.");
   process.exit(1);
 }

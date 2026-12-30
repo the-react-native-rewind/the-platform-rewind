@@ -11,9 +11,10 @@ import {
 } from "@/lib/mothership/chat";
 import { scriptedReply } from "@/lib/mothership/fallback";
 import { SYSTEM_PROMPT } from "@/lib/mothership/lore";
+import { plainTextFromModelSource } from "@/lib/mothership/stream";
 import { getWorkersAiBinding, streamWorkersAi } from "@/lib/mothership/workers-ai";
 import { checkAccess } from "@/lib/rewind/access";
-import { clientKey, createRateLimiter } from "@/lib/subscribe/rateLimit";
+import { clientKey, createRateLimiter, hitCloudflareRateLimit } from "@/lib/subscribe/rateLimit";
 
 // Best effort, per instance: these slow one client down. The AI Gateway budget is the real cost cap.
 const perIp = createRateLimiter({ windowMs: 10 * 60 * 1000, max: 20, maxKeys: 5000 });
@@ -101,7 +102,8 @@ export async function POST(request: Request) {
   if (isCrossSite(request)) {
     return Response.json({ ok: false, error: "Cross-site requests are not allowed." }, { status: 403 });
   }
-  if (perIp.hit(clientKey(request.headers))) {
+  const ip = clientKey(request.headers);
+  if (perIp.hit(ip) || (await hitCloudflareRateLimit("MOTHERSHIP_RATE_LIMIT", ip))) {
     return Response.json({ ok: false, error: "The line is busy. Wait a few minutes, Cadet." }, { status: 429 });
   }
   const raw = await readCappedBody(request, CHAT_BODY_BYTES);
@@ -148,25 +150,18 @@ export async function POST(request: Request) {
     return textResponse(scripted(scriptedReply(last)), "script");
   }
 
+  const plain = await plainTextFromModelSource(source);
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
       let wrote = false;
       try {
-        if (Symbol.asyncIterator in Object(source)) {
-          for await (const part of source as AsyncIterable<string>) {
-            if (!part) continue;
-            wrote = true;
-            controller.enqueue(encoder.encode(part));
-          }
-        } else {
-          const reader = (source as ReadableStream<Uint8Array>).getReader();
-          for (;;) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            if (!value?.byteLength) continue;
-            wrote = true;
-            controller.enqueue(value);
-          }
+        const reader = plain.getReader();
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (!value?.byteLength) continue;
+          wrote = true;
+          controller.enqueue(value);
         }
       } catch {
         // Already logged by the provider helpers.

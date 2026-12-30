@@ -23,6 +23,18 @@
   "ai": {
     "binding": "AI"
   },
+  "ratelimits": [
+    {
+      "name": "SUBSCRIBE_RATE_LIMIT",
+      "namespace_id": "712601",
+      "simple": { "limit": 8, "period": 60 }
+    },
+    {
+      "name": "MOTHERSHIP_RATE_LIMIT",
+      "namespace_id": "712602",
+      "simple": { "limit": 20, "period": 60 }
+    }
+  ],
   "images": {
     "binding": "IMAGES"
   },
@@ -67,6 +79,18 @@
     "images": {
       "binding": "IMAGES"
     },
+    "ratelimits": [
+      {
+        "name": "SUBSCRIBE_RATE_LIMIT",
+        "namespace_id": "712601",
+        "simple": { "limit": 8, "period": 60 }
+      },
+      {
+        "name": "MOTHERSHIP_RATE_LIMIT",
+        "namespace_id": "712602",
+        "simple": { "limit": 20, "period": 60 }
+      }
+    ],
     "r2_buckets": [
       {
         "binding": "NEXT_INC_CACHE_R2_BUCKET",

@@ -67,3 +67,24 @@ export function clientKey(headers: Headers): string {
   if (forwarded) return forwarded.slice(0, 64);
   return "local";
 }
+
+type RateLimitBinding = {
+  limit: (options: { key: string }) => Promise<{ success: boolean }>;
+};
+
+/**
+ * Cloudflare rate-limit binding. Returns true when the caller is over the limit.
+ * Missing bindings (Vercel, local preview) are a no-op so the in-memory limiter still runs.
+ */
+export async function hitCloudflareRateLimit(binding: string, key: string): Promise<boolean> {
+  try {
+    const { getCloudflareContext } = await import("@opennextjs/cloudflare");
+    const { env } = await getCloudflareContext({ async: true });
+    const limiter = (env as Record<string, RateLimitBinding | undefined>)[binding];
+    if (!limiter || typeof limiter.limit !== "function") return false;
+    const { success } = await limiter.limit({ key });
+    return !success;
+  } catch {
+    return false;
+  }
+}

@@ -5,7 +5,8 @@ import {
   type UnsubscribeNewsletter,
   type UnsubscribeSource,
 } from "@/lib/subscribe/unsubscribe-copy";
-import { unsubscribeSecret, verifyUnsubscribeToken } from "@/lib/subscribe/unsubscribe-token";
+import { verifyUnsubscribeTokenWithLegacy } from "@/lib/subscribe/legacy-unsubscribe";
+import { unsubscribeSecret } from "@/lib/subscribe/unsubscribe-token";
 
 export {
   NEWSLETTER_LABEL,
@@ -74,11 +75,13 @@ export function unsubscribePreviewAllowed(env: NodeJS.ProcessEnv = process.env):
   return deployed !== "production" || env.NODE_ENV !== "production";
 }
 
-export function inspectUnsubscribeRequest(
+export async function inspectUnsubscribeRequest(
   query: UnsubscribeQuery,
   env: NodeJS.ProcessEnv = process.env,
-  now: number = Date.now(),
-): UnsubscribePageState {
+  now: number | undefined = undefined,
+  clientKey = "local",
+): Promise<UnsubscribePageState> {
+  const checkedAt = now ?? Date.now();
   const newsletter = parseUnsubscribeNewsletter(first(query.n) || "rnr");
   const source = parseUnsubscribeSource(first(query.s));
   const email = normalizeEmail(first(query.e)) ?? "";
@@ -109,7 +112,15 @@ export function inspectUnsubscribeRequest(
     return { screen: "request", email, newsletter, source, reason: "invalid" };
   }
 
-  const checked = verifyUnsubscribeToken(secret, token, email, newsletter, now);
+  const checked = await verifyUnsubscribeTokenWithLegacy({
+    secret,
+    token,
+    email,
+    newsletter,
+    clientKey,
+    now: checkedAt,
+    env,
+  });
   if (!checked.ok) {
     return { screen: "request", email, newsletter, source, reason: checked.reason };
   }

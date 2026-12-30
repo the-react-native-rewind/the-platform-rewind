@@ -47,13 +47,16 @@ Runtime secrets and vars (Worker → Settings → Variables and Secrets). `keep_
 - `RESEND_REACT_NATIVE_SEGMENT_ID`
 - `REWIND_LINK_SECRET`
 - `SITE_URL`
-- `UNSUBSCRIBE_TOKEN_SECRET` (sensitive on Vercel; copy the existing value)
+- `UNSUBSCRIBE_TOKEN_SECRET` (sensitive on Vercel and not readable; Cloudflare gets a new value)
 - `REWIND_ACCESS_SECRET` (if it is set on Vercel)
+- `UNSUBSCRIBE_LEGACY_FALLBACK` (leave unset, or `0`, unless you are in the cutover window)
 - `DEPLOY_ENV` is already `production` in `wrangler.jsonc` and `preview` in the `previews` block
 
 Optional runtime vars: `MAILERLITE_API_KEY`, `MAILERLITE_GROUP_ID`, `MAILERLITE_STATUS`, `AI_GATEWAY_API_KEY`, `AI_GATEWAY_MODEL`, `WORKERS_AI_MODEL`, `MOTHERSHIP_DAILY_MODEL_CAP`, `UNSUBSCRIBE_FROM`, `RESEND_REACT_NATIVE_TOPIC_ID`, `RESEND_AGENTIC_TOPIC_ID`.
 
-Preview secrets: `npx wrangler preview base-config secret put <NAME>` for each runtime secret. Preview uses `the-platform-rewind-cache-preview`.
+Preview secrets: `wrangler preview base-config secret bulk` did not reach an existing preview. Use `npx wrangler preview secret bulk --name <preview>` (or `secret put` with the same `--name`) for a preview that already exists. Preview uses `the-platform-rewind-cache-preview`.
+
+Workers Builds sets `WORKERS_CI=1` and supplies its own credentials. `cf:deploy` and `cf:deploy:preview` do not require `CLOUDFLARE_API_TOKEN` in that environment.
 
 ## Manual deploy
 
@@ -102,15 +105,35 @@ R2 incremental cache:
 
 ## Chat
 
-On Vercel the Mothership still calls Vercel AI Gateway (OIDC, or `AI_GATEWAY_API_KEY`). On Cloudflare it uses the Workers AI binding and `@cf/meta/llama-3.3-70b-instruct-fp8-fast`. No new API key is required. If Workers AI fails, the route tries AI Gateway when a key is present, then the scripted fallback.
+On Vercel the Mothership still calls Vercel AI Gateway (OIDC, or `AI_GATEWAY_API_KEY`). On Cloudflare it uses the Workers AI binding and `@cf/google/gemma-4-26b-a4b-it`. No new API key is required. If Workers AI fails, the route tries AI Gateway when a key is present, then the scripted fallback. The route always returns a plain text stream, including when Workers AI answers with SSE bytes.
+
+## Rate limits
+
+Vercel has no custom WAF rules on this project. `/api/subscribe` and `/api/mothership` are limited in the app.
+
+- In memory, per isolate: subscribe 8 / 10 minutes, mothership 20 / 10 minutes.
+- On Cloudflare, Workers rate limiting bindings also apply, keyed on the client IP: `SUBSCRIBE_RATE_LIMIT` (namespace `712601`, 8 requests / 60 seconds) and `MOTHERSHIP_RATE_LIMIT` (namespace `712602`, 20 requests / 60 seconds). The binding period can only be 10 or 60 seconds, so the 10-minute window stays in the in-memory limiter. Binding counts are per Cloudflare location and approximate.
+
+## Legacy unsubscribe links
+
+`UNSUBSCRIBE_TOKEN_SECRET` cannot be read back from Vercel, so Cloudflare uses a new value. Already-sent per-contact links keep working only while `UNSUBSCRIBE_LEGACY_FALLBACK=1` and the private KV binding `LEGACY_UNSUBSCRIBE_TOKENS` is present.
+
+Create a KV namespace, bind it as `LEGACY_UNSUBSCRIBE_TOKENS`, and fill it at cutover:
+
+- key: SHA-256 hex of the lowercased email
+- value: SHA-256 hex of the legacy per-contact token
+
+The fallback runs only after HMAC with the new secret fails, only for a 43-character base64url token with no dot, and only under an 8 / 10 minute per-IP lookup cap. Lookup errors fail closed. Timed 7-day links signed with the old secret are not in this snapshot and stop working after the secret changes.
+
+Turn the flag off and delete the namespace after contacts have been re-stamped with the new secret. Confirming a signup writes a new `unsubscribe_token` only when the existing contact has none.
 
 ## Cutover notes
 
 1. Keep Vercel live until the owner approves the workers.dev review.
-2. Copy every runtime secret above onto the Worker, including `UNSUBSCRIBE_TOKEN_SECRET`. Regenerating that secret breaks unsubscribe links already in the wild.
+2. Set a new `UNSUBSCRIBE_TOKEN_SECRET` on the Worker. Snapshot legacy per-contact tokens into `LEGACY_UNSUBSCRIBE_TOKENS` and set `UNSUBSCRIBE_LEGACY_FALLBACK=1` until contacts are re-stamped.
 3. Point `theplatformrewind.com` at the Worker only after approval. This branch does not change DNS.
 4. After the custom domain is attached, `www.theplatformrewind.com` 308-redirects to the apex in the Worker. workers.dev stays `noindex`.
-5. Recreate the Vercel WAF rate limits as Cloudflare rate limiting or WAF rules on `POST /api/subscribe` and `POST /api/mothership`. The in-memory limits are still per isolate.
+5. Keep the in-app limits. On Cloudflare the Workers rate limiting bindings above share counts across isolates in a location. Vercel has no custom WAF rules today.
 6. Sister-site `#rw=` links keep using `REWIND_LINK_SECRET`. No OAuth callbacks are tied to this site.
 7. Rawlytics posts to `https://t.theplatformrewind.com/webhook` from this app; that inbound URL does not change with the host move.
 8. Canonical and OG URLs in the app still use `https://platformrewind.com`, matching the current live HTML. Change those only as a separate content decision.

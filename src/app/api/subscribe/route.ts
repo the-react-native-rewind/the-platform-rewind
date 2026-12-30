@@ -1,12 +1,12 @@
 import { hasSignupAnalytics, readSignupAnalytics } from "@/lib/attribution";
 import { normalizeEmail } from "@/lib/email";
-import { clientKey, createRateLimiter } from "@/lib/subscribe/rateLimit";
+import { clientKey, createRateLimiter, hitCloudflareRateLimit } from "@/lib/subscribe/rateLimit";
 import { isCrossSite, readCappedBody } from "@/lib/http/request";
 import { getNewsletter, newsletters } from "@/lib/newsletters";
 import { issueAccess } from "@/lib/rewind/access";
 import { listNames, parseNewsletterSelection, subscribeToSelected } from "@/lib/subscribe/subscribe";
 
-// Best effort only, per serverless instance. The WAF rule in the README is the real limit.
+// In-memory 8 / 10 minutes per isolate. On Cloudflare, SUBSCRIBE_RATE_LIMIT also applies.
 const limiter = createRateLimiter({ windowMs: 10 * 60 * 1000, max: 8, maxKeys: 5000 });
 
 export async function POST(request: Request) {
@@ -14,7 +14,8 @@ export async function POST(request: Request) {
     return Response.json({ ok: false, error: "Cross-site requests are not allowed." }, { status: 403 });
   }
 
-  if (limiter.hit(clientKey(request.headers))) {
+  const ip = clientKey(request.headers);
+  if (limiter.hit(ip) || (await hitCloudflareRateLimit("SUBSCRIBE_RATE_LIMIT", ip))) {
     return Response.json({ ok: false, error: "Slow down a moment and try again." }, { status: 429 });
   }
 

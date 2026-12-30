@@ -1,7 +1,11 @@
 import type { ChatMessage } from "@/lib/mothership/chat";
+import { workersAiTextStream } from "@/lib/mothership/stream";
 
-/** Fast instruct model on Workers AI. No extra account or API key beyond the Worker binding. */
-export const DEFAULT_WORKERS_AI_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+/**
+ * Stronger current Workers AI instruct model. No extra account or API key
+ * beyond the Worker binding. Override with WORKERS_AI_MODEL.
+ */
+export const DEFAULT_WORKERS_AI_MODEL = "@cf/google/gemma-4-26b-a4b-it";
 
 export type WorkersAiBinding = {
   run: (model: string, input: Record<string, unknown>) => Promise<unknown>;
@@ -22,59 +26,7 @@ export async function workersAiConfigured(): Promise<boolean> {
   return (await getWorkersAiBinding()) !== null;
 }
 
-function textFromSsePayload(payload: string): string {
-  if (!payload || payload === "[DONE]") return "";
-  try {
-    const parsed: unknown = JSON.parse(payload);
-    if (!parsed || typeof parsed !== "object") return "";
-    const record = parsed as Record<string, unknown>;
-    if (typeof record.response === "string") return record.response;
-    const choices = record.choices;
-    if (Array.isArray(choices) && choices[0] && typeof choices[0] === "object") {
-      const delta = (choices[0] as { delta?: { content?: unknown } }).delta;
-      if (typeof delta?.content === "string") return delta.content;
-    }
-  } catch {
-    return "";
-  }
-  return "";
-}
-
-/** Turns a Workers AI SSE byte stream into plain text chunks. */
-export function workersAiTextStream(source: ReadableStream<Uint8Array>): ReadableStream<Uint8Array> {
-  const decoder = new TextDecoder();
-  const encoder = new TextEncoder();
-  let buffer = "";
-
-  return new ReadableStream<Uint8Array>({
-    async start(controller) {
-      const reader = source.getReader();
-      try {
-        for (;;) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split(/\r?\n/);
-          buffer = lines.pop() ?? "";
-          for (const line of lines) {
-            const trimmed = line.trim();
-            if (!trimmed.startsWith("data:")) continue;
-            const text = textFromSsePayload(trimmed.slice(5).trim());
-            if (text) controller.enqueue(encoder.encode(text));
-          }
-        }
-        const tail = buffer.trim();
-        if (tail.startsWith("data:")) {
-          const text = textFromSsePayload(tail.slice(5).trim());
-          if (text) controller.enqueue(encoder.encode(text));
-        }
-        controller.close();
-      } catch (error) {
-        controller.error(error);
-      }
-    },
-  });
-}
+export { workersAiTextStream };
 
 export async function streamWorkersAi(options: {
   ai: WorkersAiBinding;

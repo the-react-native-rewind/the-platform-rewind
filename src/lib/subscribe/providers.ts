@@ -149,9 +149,27 @@ function unsubscribeTokenProperties(email: string): { unsubscribe_token: string 
   return { unsubscribe_token: contactUnsubscribeToken(secret, email) };
 }
 
+function existingUnsubscribeToken(text: string): string | null {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (!parsed || typeof parsed !== "object") return null;
+    const record = parsed as Record<string, unknown>;
+    const properties = record.properties;
+    if (!properties || typeof properties !== "object") return null;
+    const value = (properties as Record<string, unknown>).unsubscribe_token;
+    if (typeof value === "string") return value.trim() || null;
+    if (value && typeof value === "object" && typeof (value as { value?: unknown }).value === "string") {
+      return (value as { value: string }).value.trim() || null;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Existing contacts keep whatever properties they already had. Stamp the token
- * after they join the segment, and never fail the confirmation if Resend rejects it.
+ * Existing contacts keep a non-empty unsubscribe_token. Write only when it is
+ * missing. Skip on lookup errors other than not-found. Never fail confirmation.
  */
 async function stampUnsubscribeToken(
   apiKey: string,
@@ -159,6 +177,17 @@ async function stampUnsubscribeToken(
   properties: { unsubscribe_token: string },
 ): Promise<void> {
   try {
+    const existing = await providerRequest(`https://api.resend.com/contacts/${encodeURIComponent(email)}`, {
+      method: "GET",
+      headers: bearer(apiKey),
+    });
+    if (existing.status === 404) return;
+    if (existing.status < 200 || existing.status >= 300) {
+      console.warn("[platform-rewind] Resend could not stamp unsubscribe_token on an existing contact");
+      return;
+    }
+    if (existingUnsubscribeToken(existing.text)) return;
+
     const patched = await providerRequest(`https://api.resend.com/contacts/${encodeURIComponent(email)}`, {
       method: "PATCH",
       headers: bearer(apiKey),
